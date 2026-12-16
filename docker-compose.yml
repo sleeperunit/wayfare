@@ -1,0 +1,54 @@
+services:
+  postgis:
+    image: postgis/postgis:17-3.5-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-wayfare}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wayfare}
+      POSTGRES_DB: ${POSTGRES_DB:-wayfare}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgis_volume:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-wayfare} -d ${POSTGRES_DB:-wayfare}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-wayfare}:${POSTGRES_PASSWORD:-wayfare}@postgis:5432/${POSTGRES_DB:-wayfare}
+      PACKS_DIRECTORY: /app/packs
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgis:
+        condition: service_healthy
+    command:
+      - /bin/sh
+      - -c
+      - uv run --no-dev alembic upgrade head && uv run --no-dev granian --interface asgi --host 0.0.0.0 --port 8000 --factory wayfare.main:create_app
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: ""
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  postgis_volume:
