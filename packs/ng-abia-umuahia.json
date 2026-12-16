@@ -1,0 +1,1610 @@
+{
+  "pack_id": "ng-abia-umuahia",
+  "version": "2026.12.4",
+  "display_name": "Umuahia (Abia State)",
+  "country_code": "NG",
+  "timezone": "Africa/Lagos",
+  "currency_code": "NGN",
+  "currency_symbol": "₦",
+  "bounding_box": {
+    "min_lon": 7.4226,
+    "min_lat": 5.4605,
+    "max_lon": 7.5654,
+    "max_lat": 5.5606
+  },
+  "vehicle_modes": [
+    {
+      "slug": "keke",
+      "label": "Keke Napep",
+      "typical_min_fare": 0,
+      "typical_max_fare": 0,
+      "supports_flag_stops": true
+    },
+    {
+      "slug": "minibus",
+      "label": "Town Mini-bus",
+      "typical_min_fare": 0,
+      "typical_max_fare": 0,
+      "supports_flag_stops": true
+    },
+    {
+      "slug": "bus",
+      "label": "Town Bus",
+      "typical_min_fare": 0,
+      "typical_max_fare": 0,
+      "supports_flag_stops": true
+    },
+    {
+      "slug": "okada",
+      "label": "Feeder Bike",
+      "typical_min_fare": 0,
+      "typical_max_fare": 0,
+      "supports_flag_stops": true
+    }
+  ],
+  "landmarks": [
+    {
+      "slug": "isi-gate",
+      "name": "Isi Gate Central Hub",
+      "aliases": [
+        "isi gate",
+        "isigate",
+        "town",
+        "isi-gate market",
+        "umuahia",
+        "abia"
+      ],
+      "latitude": 5.524044,
+      "longitude": 7.493593,
+      "zone_name": "Umuahia Central",
+      "boarding_hint": "Isi Gate loading bays sorted by Ikot Ekpene Road, Aba Road, and Umuwaya"
+    },
+    {
+      "slug": "okpara-square",
+      "name": "Okpara Square / Tower",
+      "aliases": [
+        "okpara square",
+        "tower",
+        "cooperative"
+      ],
+      "latitude": 5.523725,
+      "longitude": 7.490286,
+      "zone_name": "Umuahia Central",
+      "boarding_hint": "Roundabout edge beside the Tower towards Umuwaya or Ikot Ekpene Road"
+    },
+    {
+      "slug": "fmc-umuahia",
+      "name": "FMC Umuahia",
+      "aliases": [
+        "fmc",
+        "federal medical centre",
+        "hospital"
+      ],
+      "latitude": 5.517297,
+      "longitude": 7.491887,
+      "zone_name": "Aba Road",
+      "boarding_hint": "Aba Road main pedestrian gate opposite FMC"
+    },
+    {
+      "slug": "umuwaya-road",
+      "name": "Umuwaya Road / Library",
+      "aliases": [
+        "umuwaya",
+        "library",
+        "bank road"
+      ],
+      "latitude": 5.531031,
+      "longitude": 7.490213,
+      "zone_name": "Umuwaya",
+      "boarding_hint": "Keke curb outside Library junction"
+    },
+    {
+      "slug": "low-cost",
+      "name": "Low Cost Housing Estate",
+      "aliases": [
+        "low cost",
+        "lowcost",
+        "ahiaeke low cost"
+      ],
+      "latitude": 5.534458,
+      "longitude": 7.4821,
+      "zone_name": "World Bank / Low Cost",
+      "boarding_hint": "Estate gate junction along Umuwaya extension"
+    },
+    {
+      "slug": "world-bank",
+      "name": "World Bank Housing Estate",
+      "aliases": [
+        "world bank",
+        "worldbank estate"
+      ],
+      "latitude": 5.540597,
+      "longitude": 7.477077,
+      "zone_name": "World Bank",
+      "boarding_hint": "World Bank main entrance roundabout"
+    },
+    {
+      "slug": "amuzukwu",
+      "name": "Amuzukwu Junction",
+      "aliases": [
+        "amuzukwu",
+        "old umuahia"
+      ],
+      "latitude": 5.538631,
+      "longitude": 7.496199,
+      "zone_name": "Amuzukwu",
+      "boarding_hint": "Amuzukwu market corner"
+    },
+    {
+      "slug": "mission-hill",
+      "name": "Mission Hill / Aba Road",
+      "aliases": [
+        "mission hill",
+        "aba road"
+      ],
+      "latitude": 5.507493,
+      "longitude": 7.488493,
+      "zone_name": "Mission Hill",
+      "boarding_hint": "Top of Mission Hill layby"
+    },
+    {
+      "slug": "ohiya-park",
+      "name": "Ohiya Motor Park",
+      "aliases": [
+        "ohiya",
+        "ohiya park",
+        "mechanic village"
+      ],
+      "latitude": 5.510566,
+      "longitude": 7.44626,
+      "zone_name": "Ohiya / Expressway",
+      "boarding_hint": "Umuahia South central motor park bays off Enugu-PH expressway"
+    },
+    {
+      "slug": "ubakala",
+      "name": "Ubakala Junction",
+      "aliases": [
+        "ubakala",
+        "apumiri"
+      ],
+      "latitude": 5.480946,
+      "longitude": 7.456228,
+      "zone_name": "Ubakala",
+      "boarding_hint": "Expressway flyover slip towards Ubakala market"
+    },
+    {
+      "slug": "umudike-mouau",
+      "name": "Umudike / MOUAU Gate",
+      "aliases": [
+        "umudike",
+        "mouau",
+        "michael okpara",
+        "nrcri"
+      ],
+      "latitude": 5.480479,
+      "longitude": 7.543414,
+      "zone_name": "Umudike",
+      "boarding_hint": "Ikot Ekpene Road bus bay directly in front of MOUAU main gate"
+    }
+  ],
+  "seed_corridors": [
+    {
+      "slug": "um-isigate-umudike",
+      "origin_slug": "isi-gate",
+      "destination_slug": "umudike-mouau",
+      "callout_label": "",
+      "vehicle_modes": [
+        "bus",
+        "minibus",
+        "keke"
+      ],
+      "coordinates": [
+        [
+          7.493593,
+          5.524044
+        ],
+        [
+          7.49785,
+          5.52027
+        ],
+        [
+          7.499987,
+          5.518167
+        ],
+        [
+          7.500189,
+          5.51768
+        ],
+        [
+          7.500496,
+          5.515634
+        ],
+        [
+          7.500692,
+          5.515252
+        ],
+        [
+          7.501226,
+          5.514935
+        ],
+        [
+          7.501916,
+          5.514828
+        ],
+        [
+          7.502466,
+          5.514883
+        ],
+        [
+          7.504428,
+          5.515491
+        ],
+        [
+          7.509419,
+          5.516501
+        ],
+        [
+          7.514262,
+          5.515642
+        ],
+        [
+          7.514225,
+          5.516884
+        ],
+        [
+          7.515029,
+          5.517208
+        ],
+        [
+          7.515385,
+          5.517584
+        ],
+        [
+          7.515646,
+          5.518269
+        ],
+        [
+          7.516007,
+          5.518677
+        ],
+        [
+          7.517056,
+          5.519251
+        ],
+        [
+          7.517443,
+          5.519167
+        ],
+        [
+          7.517181,
+          5.51765
+        ],
+        [
+          7.516648,
+          5.515969
+        ],
+        [
+          7.518713,
+          5.516278
+        ],
+        [
+          7.519627,
+          5.516282
+        ],
+        [
+          7.525636,
+          5.515118
+        ],
+        [
+          7.527842,
+          5.513789
+        ],
+        [
+          7.530261,
+          5.511921
+        ],
+        [
+          7.531459,
+          5.51127
+        ],
+        [
+          7.531922,
+          5.510895
+        ],
+        [
+          7.534729,
+          5.508089
+        ],
+        [
+          7.536721,
+          5.503729
+        ],
+        [
+          7.538499,
+          5.500924
+        ],
+        [
+          7.539459,
+          5.499039
+        ],
+        [
+          7.540188,
+          5.495497
+        ],
+        [
+          7.541118,
+          5.494141
+        ],
+        [
+          7.542499,
+          5.490022
+        ],
+        [
+          7.542975,
+          5.487859
+        ],
+        [
+          7.54544,
+          5.482674
+        ],
+        [
+          7.543994,
+          5.482383
+        ],
+        [
+          7.544126,
+          5.481489
+        ],
+        [
+          7.543586,
+          5.481259
+        ],
+        [
+          7.543222,
+          5.481277
+        ],
+        [
+          7.543414,
+          5.480479
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 4,
+      "estimated_minutes": 21,
+      "intermediate_stop_slugs": []
+    },
+    {
+      "slug": "um-umudike-isigate",
+      "origin_slug": "umudike-mouau",
+      "destination_slug": "isi-gate",
+      "callout_label": "",
+      "vehicle_modes": [
+        "bus",
+        "minibus",
+        "keke"
+      ],
+      "coordinates": [
+        [
+          7.543414,
+          5.480479
+        ],
+        [
+          7.543222,
+          5.481277
+        ],
+        [
+          7.543586,
+          5.481259
+        ],
+        [
+          7.544126,
+          5.481489
+        ],
+        [
+          7.543994,
+          5.482383
+        ],
+        [
+          7.54544,
+          5.482674
+        ],
+        [
+          7.542975,
+          5.487859
+        ],
+        [
+          7.542499,
+          5.490022
+        ],
+        [
+          7.541118,
+          5.494141
+        ],
+        [
+          7.540188,
+          5.495497
+        ],
+        [
+          7.539459,
+          5.499039
+        ],
+        [
+          7.538499,
+          5.500924
+        ],
+        [
+          7.536721,
+          5.503729
+        ],
+        [
+          7.534729,
+          5.508089
+        ],
+        [
+          7.531922,
+          5.510895
+        ],
+        [
+          7.531459,
+          5.51127
+        ],
+        [
+          7.530261,
+          5.511921
+        ],
+        [
+          7.528842,
+          5.513103
+        ],
+        [
+          7.526719,
+          5.514539
+        ],
+        [
+          7.525354,
+          5.515209
+        ],
+        [
+          7.519363,
+          5.516306
+        ],
+        [
+          7.514262,
+          5.515642
+        ],
+        [
+          7.514225,
+          5.516884
+        ],
+        [
+          7.515029,
+          5.517208
+        ],
+        [
+          7.515385,
+          5.517584
+        ],
+        [
+          7.515725,
+          5.518383
+        ],
+        [
+          7.516462,
+          5.519005
+        ],
+        [
+          7.516462,
+          5.519554
+        ],
+        [
+          7.516156,
+          5.520197
+        ],
+        [
+          7.516126,
+          5.52092
+        ],
+        [
+          7.514852,
+          5.520758
+        ],
+        [
+          7.512847,
+          5.520154
+        ],
+        [
+          7.512357,
+          5.520212
+        ],
+        [
+          7.512194,
+          5.520561
+        ],
+        [
+          7.510318,
+          5.522485
+        ],
+        [
+          7.509742,
+          5.522623
+        ],
+        [
+          7.509135,
+          5.521856
+        ],
+        [
+          7.508302,
+          5.521233
+        ],
+        [
+          7.507816,
+          5.52101
+        ],
+        [
+          7.506936,
+          5.520819
+        ],
+        [
+          7.504641,
+          5.520794
+        ],
+        [
+          7.502323,
+          5.521581
+        ],
+        [
+          7.502005,
+          5.52098
+        ],
+        [
+          7.49979,
+          5.51838
+        ],
+        [
+          7.49785,
+          5.52027
+        ],
+        [
+          7.493593,
+          5.524044
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 4,
+      "estimated_minutes": 23,
+      "intermediate_stop_slugs": []
+    },
+    {
+      "slug": "um-isigate-worldbank",
+      "origin_slug": "isi-gate",
+      "destination_slug": "world-bank",
+      "callout_label": "",
+      "vehicle_modes": [
+        "keke",
+        "minibus"
+      ],
+      "coordinates": [
+        [
+          7.493593,
+          5.524044
+        ],
+        [
+          7.493469,
+          5.524203
+        ],
+        [
+          7.493289,
+          5.524207
+        ],
+        [
+          7.493336,
+          5.523185
+        ],
+        [
+          7.493093,
+          5.522956
+        ],
+        [
+          7.491066,
+          5.523225
+        ],
+        [
+          7.490286,
+          5.523725
+        ],
+        [
+          7.490455,
+          5.52426
+        ],
+        [
+          7.490396,
+          5.528553
+        ],
+        [
+          7.490213,
+          5.531031
+        ],
+        [
+          7.4905,
+          5.531749
+        ],
+        [
+          7.489945,
+          5.532326
+        ],
+        [
+          7.489786,
+          5.532678
+        ],
+        [
+          7.489223,
+          5.532588
+        ],
+        [
+          7.488751,
+          5.532681
+        ],
+        [
+          7.488278,
+          5.532957
+        ],
+        [
+          7.487348,
+          5.533846
+        ],
+        [
+          7.484007,
+          5.535102
+        ],
+        [
+          7.483361,
+          5.535102
+        ],
+        [
+          7.482858,
+          5.534948
+        ],
+        [
+          7.4821,
+          5.534458
+        ],
+        [
+          7.481162,
+          5.533661
+        ],
+        [
+          7.480316,
+          5.533309
+        ],
+        [
+          7.479693,
+          5.533478
+        ],
+        [
+          7.478482,
+          5.534231
+        ],
+        [
+          7.476918,
+          5.534695
+        ],
+        [
+          7.477262,
+          5.535334
+        ],
+        [
+          7.477351,
+          5.53661
+        ],
+        [
+          7.47729,
+          5.537661
+        ],
+        [
+          7.477135,
+          5.538218
+        ],
+        [
+          7.477173,
+          5.538881
+        ],
+        [
+          7.477545,
+          5.539783
+        ],
+        [
+          7.477627,
+          5.54059
+        ],
+        [
+          7.477077,
+          5.540597
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 3,
+      "estimated_minutes": 15,
+      "intermediate_stop_slugs": [
+        "okpara-square",
+        "umuwaya-road",
+        "low-cost"
+      ]
+    },
+    {
+      "slug": "um-worldbank-isigate",
+      "origin_slug": "world-bank",
+      "destination_slug": "isi-gate",
+      "callout_label": "",
+      "vehicle_modes": [
+        "keke",
+        "minibus"
+      ],
+      "coordinates": [
+        [
+          7.477077,
+          5.540597
+        ],
+        [
+          7.477627,
+          5.54059
+        ],
+        [
+          7.477545,
+          5.539783
+        ],
+        [
+          7.477173,
+          5.538881
+        ],
+        [
+          7.477135,
+          5.538218
+        ],
+        [
+          7.47729,
+          5.537661
+        ],
+        [
+          7.477351,
+          5.53661
+        ],
+        [
+          7.477262,
+          5.535334
+        ],
+        [
+          7.476918,
+          5.534695
+        ],
+        [
+          7.478482,
+          5.534231
+        ],
+        [
+          7.479693,
+          5.533478
+        ],
+        [
+          7.480316,
+          5.533309
+        ],
+        [
+          7.481162,
+          5.533661
+        ],
+        [
+          7.4821,
+          5.534458
+        ],
+        [
+          7.482858,
+          5.534948
+        ],
+        [
+          7.483361,
+          5.535102
+        ],
+        [
+          7.484007,
+          5.535102
+        ],
+        [
+          7.487348,
+          5.533846
+        ],
+        [
+          7.488278,
+          5.532957
+        ],
+        [
+          7.488751,
+          5.532681
+        ],
+        [
+          7.489223,
+          5.532588
+        ],
+        [
+          7.489786,
+          5.532678
+        ],
+        [
+          7.489945,
+          5.532326
+        ],
+        [
+          7.4905,
+          5.531749
+        ],
+        [
+          7.490213,
+          5.531031
+        ],
+        [
+          7.490396,
+          5.528553
+        ],
+        [
+          7.490455,
+          5.52426
+        ],
+        [
+          7.490286,
+          5.523725
+        ],
+        [
+          7.491066,
+          5.523225
+        ],
+        [
+          7.493093,
+          5.522956
+        ],
+        [
+          7.493336,
+          5.523185
+        ],
+        [
+          7.493289,
+          5.524207
+        ],
+        [
+          7.493469,
+          5.524203
+        ],
+        [
+          7.493593,
+          5.524044
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 3,
+      "estimated_minutes": 15,
+      "intermediate_stop_slugs": [
+        "low-cost",
+        "umuwaya-road",
+        "okpara-square"
+      ]
+    },
+    {
+      "slug": "um-isigate-amuzukwu",
+      "origin_slug": "isi-gate",
+      "destination_slug": "amuzukwu",
+      "callout_label": "",
+      "vehicle_modes": [
+        "keke",
+        "okada"
+      ],
+      "coordinates": [
+        [
+          7.493593,
+          5.524044
+        ],
+        [
+          7.493342,
+          5.524414
+        ],
+        [
+          7.493283,
+          5.525734
+        ],
+        [
+          7.493422,
+          5.528187
+        ],
+        [
+          7.493326,
+          5.5291
+        ],
+        [
+          7.49321,
+          5.5292
+        ],
+        [
+          7.493025,
+          5.530129
+        ],
+        [
+          7.493017,
+          5.531154
+        ],
+        [
+          7.493171,
+          5.531714
+        ],
+        [
+          7.496199,
+          5.538631
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 3,
+      "estimated_minutes": 7,
+      "intermediate_stop_slugs": []
+    },
+    {
+      "slug": "um-isigate-ohiya",
+      "origin_slug": "isi-gate",
+      "destination_slug": "ohiya-park",
+      "callout_label": "",
+      "vehicle_modes": [
+        "keke",
+        "minibus",
+        "bus"
+      ],
+      "coordinates": [
+        [
+          7.493593,
+          5.524044
+        ],
+        [
+          7.493469,
+          5.524203
+        ],
+        [
+          7.493289,
+          5.524207
+        ],
+        [
+          7.493336,
+          5.523185
+        ],
+        [
+          7.493093,
+          5.522956
+        ],
+        [
+          7.491066,
+          5.523225
+        ],
+        [
+          7.490286,
+          5.523725
+        ],
+        [
+          7.490455,
+          5.52426
+        ],
+        [
+          7.490396,
+          5.528553
+        ],
+        [
+          7.490208,
+          5.531159
+        ],
+        [
+          7.490477,
+          5.531825
+        ],
+        [
+          7.489945,
+          5.532326
+        ],
+        [
+          7.489786,
+          5.532678
+        ],
+        [
+          7.489223,
+          5.532588
+        ],
+        [
+          7.488603,
+          5.532744
+        ],
+        [
+          7.487638,
+          5.533654
+        ],
+        [
+          7.487097,
+          5.533956
+        ],
+        [
+          7.484267,
+          5.535027
+        ],
+        [
+          7.483528,
+          5.535124
+        ],
+        [
+          7.482703,
+          5.534872
+        ],
+        [
+          7.481015,
+          5.533568
+        ],
+        [
+          7.480203,
+          5.53331
+        ],
+        [
+          7.479693,
+          5.533478
+        ],
+        [
+          7.478482,
+          5.534231
+        ],
+        [
+          7.476706,
+          5.534755
+        ],
+        [
+          7.475266,
+          5.534978
+        ],
+        [
+          7.473763,
+          5.535604
+        ],
+        [
+          7.472014,
+          5.535578
+        ],
+        [
+          7.469715,
+          5.53505
+        ],
+        [
+          7.468355,
+          5.535114
+        ],
+        [
+          7.461649,
+          5.5364
+        ],
+        [
+          7.46076,
+          5.536743
+        ],
+        [
+          7.460625,
+          5.536973
+        ],
+        [
+          7.460436,
+          5.537039
+        ],
+        [
+          7.460271,
+          5.53684
+        ],
+        [
+          7.460296,
+          5.536081
+        ],
+        [
+          7.459379,
+          5.524767
+        ],
+        [
+          7.459095,
+          5.52343
+        ],
+        [
+          7.458386,
+          5.521761
+        ],
+        [
+          7.457078,
+          5.520066
+        ],
+        [
+          7.447921,
+          5.512554
+        ],
+        [
+          7.447153,
+          5.511798
+        ],
+        [
+          7.44626,
+          5.510566
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 4,
+      "estimated_minutes": 18,
+      "intermediate_stop_slugs": [
+        "okpara-square"
+      ]
+    },
+    {
+      "slug": "um-ohiya-isigate",
+      "origin_slug": "ohiya-park",
+      "destination_slug": "isi-gate",
+      "callout_label": "",
+      "vehicle_modes": [
+        "keke",
+        "minibus",
+        "bus"
+      ],
+      "coordinates": [
+        [
+          7.44626,
+          5.510566
+        ],
+        [
+          7.447373,
+          5.511595
+        ],
+        [
+          7.448328,
+          5.512518
+        ],
+        [
+          7.457024,
+          5.519602
+        ],
+        [
+          7.457866,
+          5.52048
+        ],
+        [
+          7.458644,
+          5.521626
+        ],
+        [
+          7.459406,
+          5.523457
+        ],
+        [
+          7.459685,
+          5.524803
+        ],
+        [
+          7.460573,
+          5.536403
+        ],
+        [
+          7.460782,
+          5.536608
+        ],
+        [
+          7.461956,
+          5.536251
+        ],
+        [
+          7.468721,
+          5.535016
+        ],
+        [
+          7.469944,
+          5.535008
+        ],
+        [
+          7.472026,
+          5.535514
+        ],
+        [
+          7.47374,
+          5.535533
+        ],
+        [
+          7.475231,
+          5.534915
+        ],
+        [
+          7.476505,
+          5.53473
+        ],
+        [
+          7.478368,
+          5.534197
+        ],
+        [
+          7.479669,
+          5.53341
+        ],
+        [
+          7.480184,
+          5.533232
+        ],
+        [
+          7.480906,
+          5.533409
+        ],
+        [
+          7.482596,
+          5.534734
+        ],
+        [
+          7.483532,
+          5.535057
+        ],
+        [
+          7.484241,
+          5.534956
+        ],
+        [
+          7.487073,
+          5.533891
+        ],
+        [
+          7.487588,
+          5.533598
+        ],
+        [
+          7.488451,
+          5.532749
+        ],
+        [
+          7.489709,
+          5.532463
+        ],
+        [
+          7.490477,
+          5.531825
+        ],
+        [
+          7.490208,
+          5.531159
+        ],
+        [
+          7.490396,
+          5.528553
+        ],
+        [
+          7.490455,
+          5.52426
+        ],
+        [
+          7.490286,
+          5.523725
+        ],
+        [
+          7.490857,
+          5.523304
+        ],
+        [
+          7.491297,
+          5.523166
+        ],
+        [
+          7.493438,
+          5.522925
+        ],
+        [
+          7.493368,
+          5.524013
+        ],
+        [
+          7.493593,
+          5.524044
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 4,
+      "estimated_minutes": 17,
+      "intermediate_stop_slugs": [
+        "okpara-square"
+      ]
+    },
+    {
+      "slug": "um-ohiya-ubakala",
+      "origin_slug": "ohiya-park",
+      "destination_slug": "ubakala",
+      "callout_label": "",
+      "vehicle_modes": [
+        "minibus",
+        "keke",
+        "okada"
+      ],
+      "coordinates": [
+        [
+          7.44626,
+          5.510566
+        ],
+        [
+          7.445415,
+          5.50869
+        ],
+        [
+          7.445126,
+          5.507033
+        ],
+        [
+          7.445088,
+          5.505879
+        ],
+        [
+          7.445463,
+          5.503767
+        ],
+        [
+          7.446703,
+          5.500755
+        ],
+        [
+          7.446931,
+          5.499909
+        ],
+        [
+          7.447081,
+          5.498521
+        ],
+        [
+          7.446936,
+          5.497087
+        ],
+        [
+          7.446502,
+          5.495701
+        ],
+        [
+          7.446078,
+          5.494879
+        ],
+        [
+          7.442616,
+          5.489591
+        ],
+        [
+          7.442859,
+          5.489418
+        ],
+        [
+          7.44455,
+          5.492023
+        ],
+        [
+          7.445297,
+          5.491773
+        ],
+        [
+          7.446217,
+          5.491269
+        ],
+        [
+          7.449136,
+          5.487726
+        ],
+        [
+          7.450422,
+          5.485979
+        ],
+        [
+          7.45116,
+          5.485194
+        ],
+        [
+          7.454154,
+          5.483381
+        ],
+        [
+          7.45634,
+          5.482811
+        ],
+        [
+          7.456249,
+          5.482669
+        ],
+        [
+          7.456961,
+          5.481297
+        ],
+        [
+          7.456228,
+          5.480946
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 6,
+      "estimated_minutes": 13,
+      "intermediate_stop_slugs": []
+    },
+    {
+      "slug": "um-isigate-fmc",
+      "origin_slug": "isi-gate",
+      "destination_slug": "fmc-umuahia",
+      "callout_label": "",
+      "vehicle_modes": [
+        "keke"
+      ],
+      "coordinates": [
+        [
+          7.493593,
+          5.524044
+        ],
+        [
+          7.493368,
+          5.524013
+        ],
+        [
+          7.493478,
+          5.522311
+        ],
+        [
+          7.493408,
+          5.521661
+        ],
+        [
+          7.491887,
+          5.517297
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 2,
+      "estimated_minutes": 5,
+      "intermediate_stop_slugs": []
+    },
+    {
+      "slug": "um-isigate-ubakala",
+      "origin_slug": "isi-gate",
+      "destination_slug": "ubakala",
+      "callout_label": "",
+      "vehicle_modes": [
+        "bus",
+        "minibus",
+        "keke"
+      ],
+      "coordinates": [
+        [
+          7.493593,
+          5.524044
+        ],
+        [
+          7.493289,
+          5.524207
+        ],
+        [
+          7.493412,
+          5.52231
+        ],
+        [
+          7.493296,
+          5.5215
+        ],
+        [
+          7.491887,
+          5.517297
+        ],
+        [
+          7.489049,
+          5.509258
+        ],
+        [
+          7.488493,
+          5.507493
+        ],
+        [
+          7.487731,
+          5.505066
+        ],
+        [
+          7.485798,
+          5.499662
+        ],
+        [
+          7.484657,
+          5.495595
+        ],
+        [
+          7.484155,
+          5.494623
+        ],
+        [
+          7.483644,
+          5.490084
+        ],
+        [
+          7.48322,
+          5.488878
+        ],
+        [
+          7.482872,
+          5.488307
+        ],
+        [
+          7.482136,
+          5.48789
+        ],
+        [
+          7.479315,
+          5.487423
+        ],
+        [
+          7.47209,
+          5.485755
+        ],
+        [
+          7.470957,
+          5.485199
+        ],
+        [
+          7.470032,
+          5.484584
+        ],
+        [
+          7.467115,
+          5.48209
+        ],
+        [
+          7.466548,
+          5.481782
+        ],
+        [
+          7.465997,
+          5.481792
+        ],
+        [
+          7.461567,
+          5.482653
+        ],
+        [
+          7.460751,
+          5.482717
+        ],
+        [
+          7.459736,
+          5.482492
+        ],
+        [
+          7.456228,
+          5.480946
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 6,
+      "estimated_minutes": 17,
+      "intermediate_stop_slugs": [
+        "fmc-umuahia",
+        "mission-hill"
+      ]
+    }
+  ]
+}

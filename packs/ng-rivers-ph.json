@@ -1,0 +1,3003 @@
+{
+  "pack_id": "ng-rivers-ph",
+  "version": "2026.12.4",
+  "display_name": "Port Harcourt (Rivers State)",
+  "country_code": "NG",
+  "timezone": "Africa/Lagos",
+  "currency_code": "NGN",
+  "currency_symbol": "₦",
+  "bounding_box": {
+    "min_lon": 6.8874,
+    "min_lat": 4.7726,
+    "max_lon": 7.1534,
+    "max_lat": 4.9184
+  },
+  "vehicle_modes": [
+    {
+      "slug": "bus",
+      "label": "Town Bus / Coaster",
+      "typical_min_fare": 0,
+      "typical_max_fare": 0,
+      "supports_flag_stops": true
+    },
+    {
+      "slug": "minibus",
+      "label": "Mini-bus / Sienna",
+      "typical_min_fare": 0,
+      "typical_max_fare": 0,
+      "supports_flag_stops": true
+    },
+    {
+      "slug": "keke",
+      "label": "Keke Napep",
+      "typical_min_fare": 0,
+      "typical_max_fare": 0,
+      "supports_flag_stops": true
+    },
+    {
+      "slug": "shared_cab",
+      "label": "Shared Cab (Drop)",
+      "typical_min_fare": 0,
+      "typical_max_fare": 0,
+      "supports_flag_stops": true
+    }
+  ],
+  "landmarks": [
+    {
+      "slug": "choba-uniport",
+      "name": "Choba / UniPort Gate",
+      "aliases": [
+        "choba",
+        "uniport",
+        "uniport abuja campus",
+        "choba junction"
+      ],
+      "latitude": 4.898366,
+      "longitude": 6.90743,
+      "zone_name": "Choba / East-West",
+      "boarding_hint": "East-West Road flyover layby opposite UniPort Abuja Gate"
+    },
+    {
+      "slug": "alakahia",
+      "name": "Alakahia / UPTH",
+      "aliases": [
+        "alakahia",
+        "upth",
+        "teaching hospital"
+      ],
+      "latitude": 4.88703,
+      "longitude": 6.924276,
+      "zone_name": "Choba / East-West",
+      "boarding_hint": "UPTH Junction shoulder facing East-West Road"
+    },
+    {
+      "slug": "rumuokoro",
+      "name": "Rumuokoro Junction",
+      "aliases": [
+        "rumuokoro",
+        "okoro",
+        "rumuokoro flyover",
+        "rumuokoro park"
+      ],
+      "latitude": 4.86705,
+      "longitude": 6.9985,
+      "zone_name": "Rumuokoro Hub",
+      "boarding_hint": "Under the Rumuokoro flyover outer bays sorted by destination call-out"
+    },
+    {
+      "slug": "ada-george",
+      "name": "Ada George (Location Junction)",
+      "aliases": [
+        "ada george",
+        "location junction",
+        "mgbuoba"
+      ],
+      "latitude": 4.85359,
+      "longitude": 6.972128,
+      "zone_name": "Ada George",
+      "boarding_hint": "Location Junction roundabout beside the pedestrian crossing"
+    },
+    {
+      "slug": "rumuola",
+      "name": "Rumuola Junction",
+      "aliases": [
+        "rumuola",
+        "rumuola flyover"
+      ],
+      "latitude": 4.832599,
+      "longitude": 7.005391,
+      "zone_name": "Aba Road",
+      "boarding_hint": "Service lane beside Rumuola flyover ramp"
+    },
+    {
+      "slug": "gra-junction",
+      "name": "GRA Junction",
+      "aliases": [
+        "gra",
+        "new gra",
+        "tombia",
+        "tombia junction"
+      ],
+      "latitude": 4.823309,
+      "longitude": 7.00652,
+      "zone_name": "Aba Road / GRA",
+      "boarding_hint": "Aba Road kerb by Tombia Road turn-off"
+    },
+    {
+      "slug": "waterlines",
+      "name": "Waterlines Junction",
+      "aliases": [
+        "waterlines",
+        "water lines",
+        "aba road waterlines",
+        "port harcourt",
+        "ph",
+        "rivers"
+      ],
+      "latitude": 4.815535,
+      "longitude": 7.009962,
+      "zone_name": "Aba Road Central",
+      "boarding_hint": "Under Waterlines flyover; separate bays for Mile 1 and Eleme axis"
+    },
+    {
+      "slug": "garrison",
+      "name": "Garrison Junction",
+      "aliases": [
+        "garrison",
+        "orazi garrison"
+      ],
+      "latitude": 4.803073,
+      "longitude": 7.00777,
+      "zone_name": "Town / Aba Road",
+      "boarding_hint": "Garrison roundabout towards Trans-Amadi or Mile 1"
+    },
+    {
+      "slug": "mile-3-park",
+      "name": "Mile 3 Park",
+      "aliases": [
+        "mile 3",
+        "mile three",
+        "diobu mile 3"
+      ],
+      "latitude": 4.805561,
+      "longitude": 6.993663,
+      "zone_name": "Diobu / Ikwerre Road",
+      "boarding_hint": "Ikwerre Road frontage outside Mile 3 Market"
+    },
+    {
+      "slug": "mile-1-park",
+      "name": "Mile 1 Flyover / Market",
+      "aliases": [
+        "mile 1",
+        "mile one",
+        "mile 1 market",
+        "town"
+      ],
+      "latitude": 4.7926,
+      "longitude": 7.001575,
+      "zone_name": "Mile 1 / Town",
+      "boarding_hint": "Under Mile 1 flyover adjacent to the market entrance"
+    },
+    {
+      "slug": "artillery",
+      "name": "Artillery Junction",
+      "aliases": [
+        "artillery",
+        "rumuogba"
+      ],
+      "latitude": 4.843359,
+      "longitude": 7.037724,
+      "zone_name": "Aba Road East",
+      "boarding_hint": "Artillery flyover slip road towards Woji or Oil Mill"
+    },
+    {
+      "slug": "slaughter",
+      "name": "Slaughter / Trans-Amadi",
+      "aliases": [
+        "slaughter",
+        "trans amadi",
+        "trans-amadi",
+        "peter odili"
+      ],
+      "latitude": 4.816646,
+      "longitude": 7.041761,
+      "zone_name": "Trans-Amadi",
+      "boarding_hint": "Trans-Amadi Industrial layout main gate by Slaughter market"
+    },
+    {
+      "slug": "oil-mill",
+      "name": "Oil Mill Market",
+      "aliases": [
+        "oil mill",
+        "oilmill",
+        "rumuokwurusi"
+      ],
+      "latitude": 4.860071,
+      "longitude": 7.082422,
+      "zone_name": "East Express",
+      "boarding_hint": "Market frontage layby (heavy congestion on market days)"
+    },
+    {
+      "slug": "eleme-junction",
+      "name": "Eleme Junction",
+      "aliases": [
+        "eleme",
+        "eleme flyover"
+      ],
+      "latitude": 4.855431,
+      "longitude": 7.065828,
+      "zone_name": "East Express",
+      "boarding_hint": "Under Eleme flyover bay for Oyigbo, Aba, or Refinery"
+    },
+    {
+      "slug": "oyigbo",
+      "name": "Oyigbo Express",
+      "aliases": [
+        "oyigbo",
+        "obigbo",
+        "timber junction"
+      ],
+      "latitude": 4.881358,
+      "longitude": 7.133413,
+      "zone_name": "Oyigbo",
+      "boarding_hint": "Expressway shoulder at Oyigbo Timber Market junction"
+    }
+  ],
+  "seed_corridors": [
+    {
+      "slug": "ph-choba-rumuokoro",
+      "origin_slug": "choba-uniport",
+      "destination_slug": "rumuokoro",
+      "callout_label": "",
+      "vehicle_modes": [
+        "bus",
+        "minibus",
+        "keke"
+      ],
+      "coordinates": [
+        [
+          6.90743,
+          4.898366
+        ],
+        [
+          6.908851,
+          4.897722
+        ],
+        [
+          6.921392,
+          4.888775
+        ],
+        [
+          6.923524,
+          4.887536
+        ],
+        [
+          6.924276,
+          4.88703
+        ],
+        [
+          6.925389,
+          4.886731
+        ],
+        [
+          6.92696,
+          4.886257
+        ],
+        [
+          6.936391,
+          4.884408
+        ],
+        [
+          6.938531,
+          4.883719
+        ],
+        [
+          6.940835,
+          4.882706
+        ],
+        [
+          6.941038,
+          4.882748
+        ],
+        [
+          6.94168,
+          4.882265
+        ],
+        [
+          6.957224,
+          4.874674
+        ],
+        [
+          6.962674,
+          4.872156
+        ],
+        [
+          6.964719,
+          4.871503
+        ],
+        [
+          6.967592,
+          4.870954
+        ],
+        [
+          6.994654,
+          4.867679
+        ],
+        [
+          6.997816,
+          4.867231
+        ],
+        [
+          6.9985,
+          4.86705
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 4,
+      "estimated_minutes": 21,
+      "intermediate_stop_slugs": [
+        "alakahia"
+      ]
+    },
+    {
+      "slug": "ph-rumuokoro-choba",
+      "origin_slug": "rumuokoro",
+      "destination_slug": "choba-uniport",
+      "callout_label": "",
+      "vehicle_modes": [
+        "bus",
+        "minibus",
+        "keke"
+      ],
+      "coordinates": [
+        [
+          6.9985,
+          4.86705
+        ],
+        [
+          6.997816,
+          4.867231
+        ],
+        [
+          6.994654,
+          4.867679
+        ],
+        [
+          6.967592,
+          4.870954
+        ],
+        [
+          6.964719,
+          4.871503
+        ],
+        [
+          6.962674,
+          4.872156
+        ],
+        [
+          6.957224,
+          4.874674
+        ],
+        [
+          6.94168,
+          4.882265
+        ],
+        [
+          6.941038,
+          4.882748
+        ],
+        [
+          6.940835,
+          4.882706
+        ],
+        [
+          6.938531,
+          4.883719
+        ],
+        [
+          6.936391,
+          4.884408
+        ],
+        [
+          6.92696,
+          4.886257
+        ],
+        [
+          6.925389,
+          4.886731
+        ],
+        [
+          6.924276,
+          4.88703
+        ],
+        [
+          6.923524,
+          4.887536
+        ],
+        [
+          6.921392,
+          4.888775
+        ],
+        [
+          6.908851,
+          4.897722
+        ],
+        [
+          6.90743,
+          4.898366
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 4,
+      "estimated_minutes": 21,
+      "intermediate_stop_slugs": [
+        "alakahia"
+      ]
+    },
+    {
+      "slug": "ph-rumuokoro-waterlines",
+      "origin_slug": "rumuokoro",
+      "destination_slug": "waterlines",
+      "callout_label": "",
+      "vehicle_modes": [
+        "bus",
+        "minibus",
+        "shared_cab"
+      ],
+      "coordinates": [
+        [
+          6.9985,
+          4.86705
+        ],
+        [
+          6.997816,
+          4.867231
+        ],
+        [
+          6.997646,
+          4.867174
+        ],
+        [
+          6.997461,
+          4.866754
+        ],
+        [
+          6.995958,
+          4.864698
+        ],
+        [
+          6.994584,
+          4.862308
+        ],
+        [
+          6.993887,
+          4.860695
+        ],
+        [
+          6.993632,
+          4.859764
+        ],
+        [
+          6.993152,
+          4.856697
+        ],
+        [
+          6.991831,
+          4.852622
+        ],
+        [
+          6.990792,
+          4.848484
+        ],
+        [
+          6.990099,
+          4.84649
+        ],
+        [
+          6.988557,
+          4.844047
+        ],
+        [
+          6.988345,
+          4.843541
+        ],
+        [
+          6.988167,
+          4.840918
+        ],
+        [
+          6.988399,
+          4.838242
+        ],
+        [
+          6.988881,
+          4.837283
+        ],
+        [
+          6.990199,
+          4.836335
+        ],
+        [
+          6.993336,
+          4.834479
+        ],
+        [
+          6.996825,
+          4.832908
+        ],
+        [
+          6.999707,
+          4.832354
+        ],
+        [
+          7.002526,
+          4.832198
+        ],
+        [
+          7.003437,
+          4.832292
+        ],
+        [
+          7.00483,
+          4.832716
+        ],
+        [
+          7.005032,
+          4.832678
+        ],
+        [
+          7.005147,
+          4.832441
+        ],
+        [
+          7.005391,
+          4.832599
+        ],
+        [
+          7.005643,
+          4.832741
+        ],
+        [
+          7.005589,
+          4.832946
+        ],
+        [
+          7.005375,
+          4.832954
+        ],
+        [
+          7.005103,
+          4.832689
+        ],
+        [
+          7.004421,
+          4.831559
+        ],
+        [
+          7.004131,
+          4.830851
+        ],
+        [
+          7.003984,
+          4.830095
+        ],
+        [
+          7.004178,
+          4.828582
+        ],
+        [
+          7.004837,
+          4.826786
+        ],
+        [
+          7.00652,
+          4.823309
+        ],
+        [
+          7.009962,
+          4.815535
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 3,
+      "estimated_minutes": 18,
+      "intermediate_stop_slugs": [
+        "rumuola",
+        "gra-junction"
+      ]
+    },
+    {
+      "slug": "ph-waterlines-rumuokoro",
+      "origin_slug": "waterlines",
+      "destination_slug": "rumuokoro",
+      "callout_label": "",
+      "vehicle_modes": [
+        "bus",
+        "minibus",
+        "shared_cab"
+      ],
+      "coordinates": [
+        [
+          7.009962,
+          4.815535
+        ],
+        [
+          7.00652,
+          4.823309
+        ],
+        [
+          7.004837,
+          4.826786
+        ],
+        [
+          7.004178,
+          4.828582
+        ],
+        [
+          7.003984,
+          4.830095
+        ],
+        [
+          7.004131,
+          4.830851
+        ],
+        [
+          7.004421,
+          4.831559
+        ],
+        [
+          7.005103,
+          4.832689
+        ],
+        [
+          7.005375,
+          4.832954
+        ],
+        [
+          7.005589,
+          4.832946
+        ],
+        [
+          7.005643,
+          4.832741
+        ],
+        [
+          7.005391,
+          4.832599
+        ],
+        [
+          7.005147,
+          4.832441
+        ],
+        [
+          7.005032,
+          4.832678
+        ],
+        [
+          7.00483,
+          4.832716
+        ],
+        [
+          7.003437,
+          4.832292
+        ],
+        [
+          7.002526,
+          4.832198
+        ],
+        [
+          6.999707,
+          4.832354
+        ],
+        [
+          6.996825,
+          4.832908
+        ],
+        [
+          6.993336,
+          4.834479
+        ],
+        [
+          6.990199,
+          4.836335
+        ],
+        [
+          6.988881,
+          4.837283
+        ],
+        [
+          6.988399,
+          4.838242
+        ],
+        [
+          6.988167,
+          4.840918
+        ],
+        [
+          6.988345,
+          4.843541
+        ],
+        [
+          6.988557,
+          4.844047
+        ],
+        [
+          6.990099,
+          4.84649
+        ],
+        [
+          6.990792,
+          4.848484
+        ],
+        [
+          6.991831,
+          4.852622
+        ],
+        [
+          6.993152,
+          4.856697
+        ],
+        [
+          6.993632,
+          4.859764
+        ],
+        [
+          6.993887,
+          4.860695
+        ],
+        [
+          6.994584,
+          4.862308
+        ],
+        [
+          6.995958,
+          4.864698
+        ],
+        [
+          6.997461,
+          4.866754
+        ],
+        [
+          6.997646,
+          4.867174
+        ],
+        [
+          6.997816,
+          4.867231
+        ],
+        [
+          6.9985,
+          4.86705
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 3,
+      "estimated_minutes": 18,
+      "intermediate_stop_slugs": [
+        "gra-junction",
+        "rumuola"
+      ]
+    },
+    {
+      "slug": "ph-waterlines-mile1",
+      "origin_slug": "waterlines",
+      "destination_slug": "mile-1-park",
+      "callout_label": "",
+      "vehicle_modes": [
+        "bus",
+        "minibus",
+        "keke"
+      ],
+      "coordinates": [
+        [
+          7.009962,
+          4.815535
+        ],
+        [
+          7.010042,
+          4.812783
+        ],
+        [
+          7.010061,
+          4.809261
+        ],
+        [
+          7.00999,
+          4.808317
+        ],
+        [
+          7.009699,
+          4.807155
+        ],
+        [
+          7.00777,
+          4.803073
+        ],
+        [
+          7.00648,
+          4.800684
+        ],
+        [
+          7.005577,
+          4.798225
+        ],
+        [
+          7.003574,
+          4.795473
+        ],
+        [
+          7.002089,
+          4.79384
+        ],
+        [
+          7.001575,
+          4.7926
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 3,
+      "estimated_minutes": 9,
+      "intermediate_stop_slugs": [
+        "garrison"
+      ]
+    },
+    {
+      "slug": "ph-mile1-waterlines",
+      "origin_slug": "mile-1-park",
+      "destination_slug": "waterlines",
+      "callout_label": "",
+      "vehicle_modes": [
+        "bus",
+        "minibus",
+        "keke"
+      ],
+      "coordinates": [
+        [
+          7.001575,
+          4.7926
+        ],
+        [
+          7.001919,
+          4.793226
+        ],
+        [
+          7.00227,
+          4.793835
+        ],
+        [
+          7.003547,
+          4.795179
+        ],
+        [
+          7.005754,
+          4.798189
+        ],
+        [
+          7.006548,
+          4.800641
+        ],
+        [
+          7.00777,
+          4.803073
+        ],
+        [
+          7.009777,
+          4.807115
+        ],
+        [
+          7.010062,
+          4.808257
+        ],
+        [
+          7.010132,
+          4.809118
+        ],
+        [
+          7.010104,
+          4.813097
+        ],
+        [
+          7.009962,
+          4.815535
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 3,
+      "estimated_minutes": 9,
+      "intermediate_stop_slugs": [
+        "garrison"
+      ]
+    },
+    {
+      "slug": "ph-mile1-mile3",
+      "origin_slug": "mile-1-park",
+      "destination_slug": "mile-3-park",
+      "callout_label": "",
+      "vehicle_modes": [
+        "keke",
+        "bus",
+        "minibus"
+      ],
+      "coordinates": [
+        [
+          7.001575,
+          4.7926
+        ],
+        [
+          7.002089,
+          4.79384
+        ],
+        [
+          7.003273,
+          4.795106
+        ],
+        [
+          7.004332,
+          4.796541
+        ],
+        [
+          7.004132,
+          4.796861
+        ],
+        [
+          6.99989,
+          4.799912
+        ],
+        [
+          7.001805,
+          4.80251
+        ],
+        [
+          6.998277,
+          4.80518
+        ],
+        [
+          6.995917,
+          4.802016
+        ],
+        [
+          6.994716,
+          4.802809
+        ],
+        [
+          6.993663,
+          4.805561
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 2,
+      "estimated_minutes": 10,
+      "intermediate_stop_slugs": []
+    },
+    {
+      "slug": "ph-mile3-rumuokoro",
+      "origin_slug": "mile-3-park",
+      "destination_slug": "rumuokoro",
+      "callout_label": "",
+      "vehicle_modes": [
+        "bus",
+        "minibus"
+      ],
+      "coordinates": [
+        [
+          6.993663,
+          4.805561
+        ],
+        [
+          6.993449,
+          4.805937
+        ],
+        [
+          6.99304,
+          4.806109
+        ],
+        [
+          6.988407,
+          4.805721
+        ],
+        [
+          6.988122,
+          4.806147
+        ],
+        [
+          6.985237,
+          4.808963
+        ],
+        [
+          6.984791,
+          4.80985
+        ],
+        [
+          6.984571,
+          4.811249
+        ],
+        [
+          6.983576,
+          4.814976
+        ],
+        [
+          6.983016,
+          4.817558
+        ],
+        [
+          6.982051,
+          4.819682
+        ],
+        [
+          6.983145,
+          4.820329
+        ],
+        [
+          6.984726,
+          4.82251
+        ],
+        [
+          6.985356,
+          4.823073
+        ],
+        [
+          6.987142,
+          4.824114
+        ],
+        [
+          6.987269,
+          4.82362
+        ],
+        [
+          6.98704,
+          4.823408
+        ],
+        [
+          6.987305,
+          4.82248
+        ],
+        [
+          6.988146,
+          4.822738
+        ],
+        [
+          6.988378,
+          4.823147
+        ],
+        [
+          6.988076,
+          4.822697
+        ],
+        [
+          6.987305,
+          4.82248
+        ],
+        [
+          6.98704,
+          4.823408
+        ],
+        [
+          6.987269,
+          4.82362
+        ],
+        [
+          6.987142,
+          4.824114
+        ],
+        [
+          6.988028,
+          4.824481
+        ],
+        [
+          6.990314,
+          4.825047
+        ],
+        [
+          6.990609,
+          4.828208
+        ],
+        [
+          6.990114,
+          4.829611
+        ],
+        [
+          6.990162,
+          4.830277
+        ],
+        [
+          6.991693,
+          4.835419
+        ],
+        [
+          6.989219,
+          4.836978
+        ],
+        [
+          6.988757,
+          4.837441
+        ],
+        [
+          6.988518,
+          4.837893
+        ],
+        [
+          6.988343,
+          4.838552
+        ],
+        [
+          6.988167,
+          4.840918
+        ],
+        [
+          6.988312,
+          4.843399
+        ],
+        [
+          6.988557,
+          4.844047
+        ],
+        [
+          6.990099,
+          4.84649
+        ],
+        [
+          6.990792,
+          4.848484
+        ],
+        [
+          6.991831,
+          4.852622
+        ],
+        [
+          6.993152,
+          4.856697
+        ],
+        [
+          6.993632,
+          4.859764
+        ],
+        [
+          6.993962,
+          4.860891
+        ],
+        [
+          6.994584,
+          4.862308
+        ],
+        [
+          6.995958,
+          4.864698
+        ],
+        [
+          6.997461,
+          4.866754
+        ],
+        [
+          6.997646,
+          4.867174
+        ],
+        [
+          6.997816,
+          4.867231
+        ],
+        [
+          6.9985,
+          4.86705
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 4,
+      "estimated_minutes": 18,
+      "intermediate_stop_slugs": []
+    },
+    {
+      "slug": "ph-rumuokoro-adageorge",
+      "origin_slug": "rumuokoro",
+      "destination_slug": "ada-george",
+      "callout_label": "",
+      "vehicle_modes": [
+        "keke",
+        "minibus"
+      ],
+      "coordinates": [
+        [
+          6.9985,
+          4.86705
+        ],
+        [
+          6.998416,
+          4.866988
+        ],
+        [
+          7.001672,
+          4.866125
+        ],
+        [
+          7.004635,
+          4.865965
+        ],
+        [
+          7.004632,
+          4.865841
+        ],
+        [
+          7.00221,
+          4.865938
+        ],
+        [
+          7.000941,
+          4.8661
+        ],
+        [
+          6.997886,
+          4.866883
+        ],
+        [
+          6.99743,
+          4.866564
+        ],
+        [
+          6.996025,
+          4.864665
+        ],
+        [
+          6.994804,
+          4.862191
+        ],
+        [
+          6.994343,
+          4.861497
+        ],
+        [
+          6.993817,
+          4.860168
+        ],
+        [
+          6.993181,
+          4.856449
+        ],
+        [
+          6.991779,
+          4.852125
+        ],
+        [
+          6.991228,
+          4.849632
+        ],
+        [
+          6.990415,
+          4.847025
+        ],
+        [
+          6.989939,
+          4.846043
+        ],
+        [
+          6.98856,
+          4.843914
+        ],
+        [
+          6.988412,
+          4.843512
+        ],
+        [
+          6.988309,
+          4.842403
+        ],
+        [
+          6.988331,
+          4.840526
+        ],
+        [
+          6.988504,
+          4.839365
+        ],
+        [
+          6.988389,
+          4.839192
+        ],
+        [
+          6.986292,
+          4.839979
+        ],
+        [
+          6.985476,
+          4.840571
+        ],
+        [
+          6.98319,
+          4.843375
+        ],
+        [
+          6.981779,
+          4.845762
+        ],
+        [
+          6.97966,
+          4.847552
+        ],
+        [
+          6.979304,
+          4.847976
+        ],
+        [
+          6.978085,
+          4.850253
+        ],
+        [
+          6.977499,
+          4.850785
+        ],
+        [
+          6.975319,
+          4.852404
+        ],
+        [
+          6.97505,
+          4.852449
+        ],
+        [
+          6.9732,
+          4.854471
+        ],
+        [
+          6.972128,
+          4.85359
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 4,
+      "estimated_minutes": 14,
+      "intermediate_stop_slugs": []
+    },
+    {
+      "slug": "ph-waterlines-oilmill",
+      "origin_slug": "waterlines",
+      "destination_slug": "oil-mill",
+      "callout_label": "",
+      "vehicle_modes": [
+        "bus",
+        "minibus",
+        "shared_cab"
+      ],
+      "coordinates": [
+        [
+          7.009962,
+          4.815535
+        ],
+        [
+          7.004887,
+          4.826925
+        ],
+        [
+          7.004236,
+          4.828774
+        ],
+        [
+          7.004134,
+          4.829938
+        ],
+        [
+          7.004287,
+          4.830755
+        ],
+        [
+          7.004635,
+          4.8316
+        ],
+        [
+          7.005503,
+          4.832712
+        ],
+        [
+          7.006178,
+          4.833217
+        ],
+        [
+          7.007946,
+          4.834125
+        ],
+        [
+          7.010355,
+          4.835825
+        ],
+        [
+          7.011456,
+          4.836282
+        ],
+        [
+          7.012813,
+          4.836497
+        ],
+        [
+          7.019839,
+          4.836055
+        ],
+        [
+          7.021294,
+          4.836239
+        ],
+        [
+          7.037724,
+          4.843359
+        ],
+        [
+          7.051779,
+          4.849411
+        ],
+        [
+          7.052979,
+          4.849698
+        ],
+        [
+          7.055503,
+          4.849642
+        ],
+        [
+          7.05699,
+          4.850004
+        ],
+        [
+          7.060831,
+          4.851789
+        ],
+        [
+          7.065224,
+          4.855054
+        ],
+        [
+          7.065828,
+          4.855431
+        ],
+        [
+          7.067153,
+          4.856048
+        ],
+        [
+          7.082422,
+          4.860071
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 4,
+      "estimated_minutes": 23,
+      "intermediate_stop_slugs": [
+        "artillery",
+        "eleme-junction"
+      ]
+    },
+    {
+      "slug": "ph-oilmill-waterlines",
+      "origin_slug": "oil-mill",
+      "destination_slug": "waterlines",
+      "callout_label": "",
+      "vehicle_modes": [
+        "bus",
+        "minibus",
+        "shared_cab"
+      ],
+      "coordinates": [
+        [
+          7.082422,
+          4.860071
+        ],
+        [
+          7.067153,
+          4.856048
+        ],
+        [
+          7.065828,
+          4.855431
+        ],
+        [
+          7.065224,
+          4.855054
+        ],
+        [
+          7.060831,
+          4.851789
+        ],
+        [
+          7.05699,
+          4.850004
+        ],
+        [
+          7.055503,
+          4.849642
+        ],
+        [
+          7.052979,
+          4.849698
+        ],
+        [
+          7.051779,
+          4.849411
+        ],
+        [
+          7.037724,
+          4.843359
+        ],
+        [
+          7.021294,
+          4.836239
+        ],
+        [
+          7.019839,
+          4.836055
+        ],
+        [
+          7.012813,
+          4.836497
+        ],
+        [
+          7.011456,
+          4.836282
+        ],
+        [
+          7.010355,
+          4.835825
+        ],
+        [
+          7.007946,
+          4.834125
+        ],
+        [
+          7.006178,
+          4.833217
+        ],
+        [
+          7.005503,
+          4.832712
+        ],
+        [
+          7.004635,
+          4.8316
+        ],
+        [
+          7.004287,
+          4.830755
+        ],
+        [
+          7.004134,
+          4.829938
+        ],
+        [
+          7.004236,
+          4.828774
+        ],
+        [
+          7.004887,
+          4.826925
+        ],
+        [
+          7.009962,
+          4.815535
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 4,
+      "estimated_minutes": 23,
+      "intermediate_stop_slugs": [
+        "eleme-junction",
+        "artillery"
+      ]
+    },
+    {
+      "slug": "ph-oilmill-oyigbo",
+      "origin_slug": "oil-mill",
+      "destination_slug": "oyigbo",
+      "callout_label": "",
+      "vehicle_modes": [
+        "bus",
+        "minibus",
+        "keke"
+      ],
+      "coordinates": [
+        [
+          7.082422,
+          4.860071
+        ],
+        [
+          7.09772,
+          4.864067
+        ],
+        [
+          7.100353,
+          4.865014
+        ],
+        [
+          7.102317,
+          4.865977
+        ],
+        [
+          7.119587,
+          4.876464
+        ],
+        [
+          7.121315,
+          4.877347
+        ],
+        [
+          7.123539,
+          4.878215
+        ],
+        [
+          7.133413,
+          4.881358
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 4,
+      "estimated_minutes": 12,
+      "intermediate_stop_slugs": []
+    },
+    {
+      "slug": "ph-oyigbo-oilmill",
+      "origin_slug": "oyigbo",
+      "destination_slug": "oil-mill",
+      "callout_label": "",
+      "vehicle_modes": [
+        "bus",
+        "minibus",
+        "keke"
+      ],
+      "coordinates": [
+        [
+          7.133413,
+          4.881358
+        ],
+        [
+          7.123495,
+          4.878336
+        ],
+        [
+          7.121241,
+          4.877459
+        ],
+        [
+          7.119493,
+          4.876556
+        ],
+        [
+          7.10295,
+          4.866497
+        ],
+        [
+          7.101241,
+          4.865564
+        ],
+        [
+          7.099637,
+          4.864847
+        ],
+        [
+          7.097153,
+          4.864047
+        ],
+        [
+          7.082422,
+          4.860071
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 4,
+      "estimated_minutes": 12,
+      "intermediate_stop_slugs": []
+    },
+    {
+      "slug": "ph-garrison-slaughter",
+      "origin_slug": "garrison",
+      "destination_slug": "slaughter",
+      "callout_label": "",
+      "vehicle_modes": [
+        "keke",
+        "minibus"
+      ],
+      "coordinates": [
+        [
+          7.00777,
+          4.803073
+        ],
+        [
+          7.006353,
+          4.800172
+        ],
+        [
+          7.006022,
+          4.798596
+        ],
+        [
+          7.005809,
+          4.798109
+        ],
+        [
+          7.004629,
+          4.796421
+        ],
+        [
+          7.004421,
+          4.796388
+        ],
+        [
+          7.004329,
+          4.796506
+        ],
+        [
+          7.00438,
+          4.796671
+        ],
+        [
+          7.005649,
+          4.798359
+        ],
+        [
+          7.006096,
+          4.799952
+        ],
+        [
+          7.006468,
+          4.800835
+        ],
+        [
+          7.008964,
+          4.805791
+        ],
+        [
+          7.009572,
+          4.805623
+        ],
+        [
+          7.010974,
+          4.806146
+        ],
+        [
+          7.011689,
+          4.806804
+        ],
+        [
+          7.012794,
+          4.808665
+        ],
+        [
+          7.01333,
+          4.809072
+        ],
+        [
+          7.014307,
+          4.809477
+        ],
+        [
+          7.016609,
+          4.809667
+        ],
+        [
+          7.018516,
+          4.809589
+        ],
+        [
+          7.019526,
+          4.809093
+        ],
+        [
+          7.021672,
+          4.807307
+        ],
+        [
+          7.02222,
+          4.807147
+        ],
+        [
+          7.023363,
+          4.807181
+        ],
+        [
+          7.024626,
+          4.806857
+        ],
+        [
+          7.02559,
+          4.806468
+        ],
+        [
+          7.027439,
+          4.805472
+        ],
+        [
+          7.027848,
+          4.805381
+        ],
+        [
+          7.027944,
+          4.805184
+        ],
+        [
+          7.028439,
+          4.804927
+        ],
+        [
+          7.029338,
+          4.804603
+        ],
+        [
+          7.030547,
+          4.804386
+        ],
+        [
+          7.031774,
+          4.80436
+        ],
+        [
+          7.032738,
+          4.8045
+        ],
+        [
+          7.033833,
+          4.804833
+        ],
+        [
+          7.0348,
+          4.805305
+        ],
+        [
+          7.034985,
+          4.805575
+        ],
+        [
+          7.035305,
+          4.80558
+        ],
+        [
+          7.035864,
+          4.805901
+        ],
+        [
+          7.038921,
+          4.807987
+        ],
+        [
+          7.044423,
+          4.812403
+        ],
+        [
+          7.04446,
+          4.81262
+        ],
+        [
+          7.041761,
+          4.816646
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 3,
+      "estimated_minutes": 14,
+      "intermediate_stop_slugs": []
+    },
+    {
+      "slug": "ph-slaughter-artillery",
+      "origin_slug": "slaughter",
+      "destination_slug": "artillery",
+      "callout_label": "",
+      "vehicle_modes": [
+        "keke",
+        "minibus"
+      ],
+      "coordinates": [
+        [
+          7.041761,
+          4.816646
+        ],
+        [
+          7.040317,
+          4.819701
+        ],
+        [
+          7.039596,
+          4.822525
+        ],
+        [
+          7.03815,
+          4.82703
+        ],
+        [
+          7.037471,
+          4.827924
+        ],
+        [
+          7.035736,
+          4.829014
+        ],
+        [
+          7.0346,
+          4.829968
+        ],
+        [
+          7.033841,
+          4.831218
+        ],
+        [
+          7.033594,
+          4.832007
+        ],
+        [
+          7.033605,
+          4.833234
+        ],
+        [
+          7.034272,
+          4.836759
+        ],
+        [
+          7.034236,
+          4.836998
+        ],
+        [
+          7.035616,
+          4.83742
+        ],
+        [
+          7.038332,
+          4.838712
+        ],
+        [
+          7.039442,
+          4.839893
+        ],
+        [
+          7.039679,
+          4.840319
+        ],
+        [
+          7.039812,
+          4.840705
+        ],
+        [
+          7.038906,
+          4.841838
+        ],
+        [
+          7.038348,
+          4.843204
+        ],
+        [
+          7.037724,
+          4.843359
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 5,
+      "estimated_minutes": 9,
+      "intermediate_stop_slugs": []
+    },
+    {
+      "slug": "ph-rumuokoro-oilmill",
+      "origin_slug": "rumuokoro",
+      "destination_slug": "oil-mill",
+      "callout_label": "",
+      "vehicle_modes": [
+        "bus",
+        "minibus"
+      ],
+      "coordinates": [
+        [
+          6.9985,
+          4.86705
+        ],
+        [
+          6.997816,
+          4.867231
+        ],
+        [
+          6.997596,
+          4.867064
+        ],
+        [
+          6.997712,
+          4.86687
+        ],
+        [
+          7.000941,
+          4.8661
+        ],
+        [
+          7.005719,
+          4.865748
+        ],
+        [
+          7.007807,
+          4.865288
+        ],
+        [
+          7.009418,
+          4.864578
+        ],
+        [
+          7.016911,
+          4.860517
+        ],
+        [
+          7.019419,
+          4.859564
+        ],
+        [
+          7.021727,
+          4.859145
+        ],
+        [
+          7.025007,
+          4.859416
+        ],
+        [
+          7.027334,
+          4.859802
+        ],
+        [
+          7.049204,
+          4.865219
+        ],
+        [
+          7.050923,
+          4.865406
+        ],
+        [
+          7.053124,
+          4.865201
+        ],
+        [
+          7.054422,
+          4.864863
+        ],
+        [
+          7.05568,
+          4.864343
+        ],
+        [
+          7.056126,
+          4.863883
+        ],
+        [
+          7.057334,
+          4.863452
+        ],
+        [
+          7.060883,
+          4.861488
+        ],
+        [
+          7.062807,
+          4.860112
+        ],
+        [
+          7.06395,
+          4.859063
+        ],
+        [
+          7.065895,
+          4.856883
+        ],
+        [
+          7.067936,
+          4.854817
+        ],
+        [
+          7.068057,
+          4.854326
+        ],
+        [
+          7.067843,
+          4.854015
+        ],
+        [
+          7.066513,
+          4.853746
+        ],
+        [
+          7.065974,
+          4.853978
+        ],
+        [
+          7.065456,
+          4.854636
+        ],
+        [
+          7.065401,
+          4.854904
+        ],
+        [
+          7.065828,
+          4.855431
+        ],
+        [
+          7.066879,
+          4.855941
+        ],
+        [
+          7.068125,
+          4.856349
+        ],
+        [
+          7.082422,
+          4.860071
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 5,
+      "estimated_minutes": 21,
+      "intermediate_stop_slugs": [
+        "eleme-junction"
+      ]
+    },
+    {
+      "slug": "ph-rumuokoro-mile1",
+      "origin_slug": "rumuokoro",
+      "destination_slug": "mile-1-park",
+      "callout_label": "",
+      "vehicle_modes": [
+        "bus",
+        "minibus"
+      ],
+      "coordinates": [
+        [
+          6.9985,
+          4.86705
+        ],
+        [
+          6.997816,
+          4.867231
+        ],
+        [
+          6.997646,
+          4.867174
+        ],
+        [
+          6.997461,
+          4.866754
+        ],
+        [
+          6.995958,
+          4.864698
+        ],
+        [
+          6.994584,
+          4.862308
+        ],
+        [
+          6.993962,
+          4.860891
+        ],
+        [
+          6.993632,
+          4.859764
+        ],
+        [
+          6.993152,
+          4.856697
+        ],
+        [
+          6.991831,
+          4.852622
+        ],
+        [
+          6.990792,
+          4.848484
+        ],
+        [
+          6.990099,
+          4.84649
+        ],
+        [
+          6.988557,
+          4.844047
+        ],
+        [
+          6.988312,
+          4.843399
+        ],
+        [
+          6.988167,
+          4.840918
+        ],
+        [
+          6.988343,
+          4.838552
+        ],
+        [
+          6.988518,
+          4.837893
+        ],
+        [
+          6.988757,
+          4.837441
+        ],
+        [
+          6.989219,
+          4.836978
+        ],
+        [
+          6.991693,
+          4.835419
+        ],
+        [
+          6.990162,
+          4.830277
+        ],
+        [
+          6.990114,
+          4.829611
+        ],
+        [
+          6.990609,
+          4.828208
+        ],
+        [
+          6.990314,
+          4.825047
+        ],
+        [
+          6.988028,
+          4.824481
+        ],
+        [
+          6.987142,
+          4.824114
+        ],
+        [
+          6.987269,
+          4.82362
+        ],
+        [
+          6.98704,
+          4.823408
+        ],
+        [
+          6.987305,
+          4.82248
+        ],
+        [
+          6.988076,
+          4.822697
+        ],
+        [
+          6.988378,
+          4.823147
+        ],
+        [
+          6.988146,
+          4.822738
+        ],
+        [
+          6.987305,
+          4.82248
+        ],
+        [
+          6.98704,
+          4.823408
+        ],
+        [
+          6.987269,
+          4.82362
+        ],
+        [
+          6.987142,
+          4.824114
+        ],
+        [
+          6.985356,
+          4.823073
+        ],
+        [
+          6.984726,
+          4.82251
+        ],
+        [
+          6.983145,
+          4.820329
+        ],
+        [
+          6.982051,
+          4.819682
+        ],
+        [
+          6.983056,
+          4.817417
+        ],
+        [
+          6.984909,
+          4.809495
+        ],
+        [
+          6.985341,
+          4.808842
+        ],
+        [
+          6.988122,
+          4.806147
+        ],
+        [
+          6.98833,
+          4.80577
+        ],
+        [
+          6.989147,
+          4.805739
+        ],
+        [
+          6.992745,
+          4.806105
+        ],
+        [
+          6.993353,
+          4.805999
+        ],
+        [
+          6.993663,
+          4.805561
+        ],
+        [
+          6.994716,
+          4.802809
+        ],
+        [
+          6.995917,
+          4.802016
+        ],
+        [
+          6.998277,
+          4.80518
+        ],
+        [
+          7.001805,
+          4.80251
+        ],
+        [
+          6.99989,
+          4.799912
+        ],
+        [
+          7.004132,
+          4.796861
+        ],
+        [
+          7.004332,
+          4.796541
+        ],
+        [
+          7.003273,
+          4.795106
+        ],
+        [
+          7.002089,
+          4.79384
+        ],
+        [
+          7.001575,
+          4.7926
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 4,
+      "estimated_minutes": 26,
+      "intermediate_stop_slugs": [
+        "mile-3-park"
+      ]
+    },
+    {
+      "slug": "ph-mile1-rumuokoro",
+      "origin_slug": "mile-1-park",
+      "destination_slug": "rumuokoro",
+      "callout_label": "",
+      "vehicle_modes": [
+        "bus",
+        "minibus"
+      ],
+      "coordinates": [
+        [
+          7.001575,
+          4.7926
+        ],
+        [
+          7.002089,
+          4.79384
+        ],
+        [
+          7.003273,
+          4.795106
+        ],
+        [
+          7.004332,
+          4.796541
+        ],
+        [
+          7.004132,
+          4.796861
+        ],
+        [
+          6.99989,
+          4.799912
+        ],
+        [
+          7.001805,
+          4.80251
+        ],
+        [
+          6.998277,
+          4.80518
+        ],
+        [
+          6.995917,
+          4.802016
+        ],
+        [
+          6.994716,
+          4.802809
+        ],
+        [
+          6.993663,
+          4.805561
+        ],
+        [
+          6.993353,
+          4.805999
+        ],
+        [
+          6.992745,
+          4.806105
+        ],
+        [
+          6.989147,
+          4.805739
+        ],
+        [
+          6.98833,
+          4.80577
+        ],
+        [
+          6.988122,
+          4.806147
+        ],
+        [
+          6.985341,
+          4.808842
+        ],
+        [
+          6.984909,
+          4.809495
+        ],
+        [
+          6.983056,
+          4.817417
+        ],
+        [
+          6.982051,
+          4.819682
+        ],
+        [
+          6.983145,
+          4.820329
+        ],
+        [
+          6.984726,
+          4.82251
+        ],
+        [
+          6.985356,
+          4.823073
+        ],
+        [
+          6.987142,
+          4.824114
+        ],
+        [
+          6.987269,
+          4.82362
+        ],
+        [
+          6.98704,
+          4.823408
+        ],
+        [
+          6.987305,
+          4.82248
+        ],
+        [
+          6.988146,
+          4.822738
+        ],
+        [
+          6.988378,
+          4.823147
+        ],
+        [
+          6.988076,
+          4.822697
+        ],
+        [
+          6.987305,
+          4.82248
+        ],
+        [
+          6.98704,
+          4.823408
+        ],
+        [
+          6.987269,
+          4.82362
+        ],
+        [
+          6.987142,
+          4.824114
+        ],
+        [
+          6.988028,
+          4.824481
+        ],
+        [
+          6.990314,
+          4.825047
+        ],
+        [
+          6.990609,
+          4.828208
+        ],
+        [
+          6.990114,
+          4.829611
+        ],
+        [
+          6.990162,
+          4.830277
+        ],
+        [
+          6.991693,
+          4.835419
+        ],
+        [
+          6.989219,
+          4.836978
+        ],
+        [
+          6.988757,
+          4.837441
+        ],
+        [
+          6.988518,
+          4.837893
+        ],
+        [
+          6.988343,
+          4.838552
+        ],
+        [
+          6.988167,
+          4.840918
+        ],
+        [
+          6.988312,
+          4.843399
+        ],
+        [
+          6.988557,
+          4.844047
+        ],
+        [
+          6.990099,
+          4.84649
+        ],
+        [
+          6.990792,
+          4.848484
+        ],
+        [
+          6.991831,
+          4.852622
+        ],
+        [
+          6.993152,
+          4.856697
+        ],
+        [
+          6.993632,
+          4.859764
+        ],
+        [
+          6.993962,
+          4.860891
+        ],
+        [
+          6.994584,
+          4.862308
+        ],
+        [
+          6.995958,
+          4.864698
+        ],
+        [
+          6.997461,
+          4.866754
+        ],
+        [
+          6.997646,
+          4.867174
+        ],
+        [
+          6.997816,
+          4.867231
+        ],
+        [
+          6.9985,
+          4.86705
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 4,
+      "estimated_minutes": 26,
+      "intermediate_stop_slugs": [
+        "mile-3-park"
+      ]
+    },
+    {
+      "slug": "ph-adageorge-mile3",
+      "origin_slug": "ada-george",
+      "destination_slug": "mile-3-park",
+      "callout_label": "",
+      "vehicle_modes": [
+        "bus",
+        "minibus",
+        "keke"
+      ],
+      "coordinates": [
+        [
+          6.972128,
+          4.85359
+        ],
+        [
+          6.971123,
+          4.852791
+        ],
+        [
+          6.970792,
+          4.85241
+        ],
+        [
+          6.970525,
+          4.851848
+        ],
+        [
+          6.972354,
+          4.851191
+        ],
+        [
+          6.974139,
+          4.850301
+        ],
+        [
+          6.975026,
+          4.852245
+        ],
+        [
+          6.975006,
+          4.852698
+        ],
+        [
+          6.975265,
+          4.852829
+        ],
+        [
+          6.97544,
+          4.852646
+        ],
+        [
+          6.975374,
+          4.852442
+        ],
+        [
+          6.975211,
+          4.852379
+        ],
+        [
+          6.974187,
+          4.850103
+        ],
+        [
+          6.974032,
+          4.84924
+        ],
+        [
+          6.974854,
+          4.846825
+        ],
+        [
+          6.976017,
+          4.838462
+        ],
+        [
+          6.976397,
+          4.836865
+        ],
+        [
+          6.977241,
+          4.835901
+        ],
+        [
+          6.97736,
+          4.835574
+        ],
+        [
+          6.97752,
+          4.835646
+        ],
+        [
+          6.978007,
+          4.835123
+        ],
+        [
+          6.978917,
+          4.835678
+        ],
+        [
+          6.979902,
+          4.835946
+        ],
+        [
+          6.980033,
+          4.835611
+        ],
+        [
+          6.978816,
+          4.835158
+        ],
+        [
+          6.978952,
+          4.834713
+        ],
+        [
+          6.978381,
+          4.83447
+        ],
+        [
+          6.978007,
+          4.835123
+        ],
+        [
+          6.97752,
+          4.835646
+        ],
+        [
+          6.97736,
+          4.835574
+        ],
+        [
+          6.977282,
+          4.835256
+        ],
+        [
+          6.976368,
+          4.834098
+        ],
+        [
+          6.976136,
+          4.83352
+        ],
+        [
+          6.976087,
+          4.833023
+        ],
+        [
+          6.976505,
+          4.829535
+        ],
+        [
+          6.976724,
+          4.829429
+        ],
+        [
+          6.976994,
+          4.829471
+        ],
+        [
+          6.981935,
+          4.830626
+        ],
+        [
+          6.982097,
+          4.830508
+        ],
+        [
+          6.981671,
+          4.828817
+        ],
+        [
+          6.981095,
+          4.82486
+        ],
+        [
+          6.981282,
+          4.821849
+        ],
+        [
+          6.981524,
+          4.821012
+        ],
+        [
+          6.983093,
+          4.817585
+        ],
+        [
+          6.985003,
+          4.809549
+        ],
+        [
+          6.985545,
+          4.808781
+        ],
+        [
+          6.987952,
+          4.806446
+        ],
+        [
+          6.988862,
+          4.805855
+        ],
+        [
+          6.989314,
+          4.805801
+        ],
+        [
+          6.993017,
+          4.806168
+        ],
+        [
+          6.993465,
+          4.806005
+        ],
+        [
+          6.993663,
+          4.805561
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 5,
+      "estimated_minutes": 19,
+      "intermediate_stop_slugs": []
+    },
+    {
+      "slug": "ph-waterlines-mile3",
+      "origin_slug": "waterlines",
+      "destination_slug": "mile-3-park",
+      "callout_label": "",
+      "vehicle_modes": [
+        "bus",
+        "minibus",
+        "shared_cab"
+      ],
+      "coordinates": [
+        [
+          7.009962,
+          4.815535
+        ],
+        [
+          7.010138,
+          4.809565
+        ],
+        [
+          7.010062,
+          4.808257
+        ],
+        [
+          7.009889,
+          4.807474
+        ],
+        [
+          7.009421,
+          4.806326
+        ],
+        [
+          7.006548,
+          4.800641
+        ],
+        [
+          7.006238,
+          4.79988
+        ],
+        [
+          7.005887,
+          4.798265
+        ],
+        [
+          7.004601,
+          4.796397
+        ],
+        [
+          7.004399,
+          4.796401
+        ],
+        [
+          7.004132,
+          4.796861
+        ],
+        [
+          6.99989,
+          4.799912
+        ],
+        [
+          7.001805,
+          4.80251
+        ],
+        [
+          6.998277,
+          4.80518
+        ],
+        [
+          6.995917,
+          4.802016
+        ],
+        [
+          6.994716,
+          4.802809
+        ],
+        [
+          6.993663,
+          4.805561
+        ]
+      ],
+      "off_peak_fare_min": 0,
+      "off_peak_fare_max": 0,
+      "peak_fare_min": 0,
+      "peak_fare_max": 0,
+      "headway_minutes": 4,
+      "estimated_minutes": 12,
+      "intermediate_stop_slugs": []
+    }
+  ]
+}

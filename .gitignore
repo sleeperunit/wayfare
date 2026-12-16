@@ -1,0 +1,39 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+.outray*
+
+# Python
+.venv/
+backend/.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+backend/.pytest_cache/
+.mypy_cache/
+backend/.mypy_cache/
+.ruff_cache/
+backend/.ruff_cache/
+.hypothesis/
+backend/.hypothesis/
+htmlcov/
+.coverage
+
+# Frontend / Node
+frontend/node_modules/
+frontend/dist/
+frontend/dev-dist/
+frontend/.vite/
+*.tsbuildinfo
+playwright-report/
+frontend/playwright-report/
+test-results/
+frontend/test-results/
+
+# OS / Editor
+.DS_Store
+*.swp
+*.swo
