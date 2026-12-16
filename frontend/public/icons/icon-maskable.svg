@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Wayfare maskable icon">
+  <rect width="512" height="512" fill="#0f4c3a" />
+  <circle cx="256" cy="256" r="130" fill="none" stroke="#e2f5ec" stroke-width="24" />
+  <path d="M168 292 L228 200 L278 276 L346 180" fill="none" stroke="#f5b841" stroke-width="28" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="168" cy="292" r="18" fill="#ffffff" />
+  <circle cx="346" cy="180" r="18" fill="#ffffff" />
+</svg>
