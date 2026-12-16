@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, SecretStr, field_validator
@@ -43,12 +44,12 @@ class AppSettings(BaseSettings):
     def _validate_database_url(cls, candidate_secret: SecretStr) -> SecretStr:
         raw_url = candidate_secret.get_secret_value().strip()
         if raw_url.startswith("postgres://"):
-            return SecretStr("postgresql+asyncpg://" + raw_url.removeprefix("postgres://"))
-        if raw_url.startswith("postgresql://"):
-            return SecretStr("postgresql+asyncpg://" + raw_url.removeprefix("postgresql://"))
-        if not raw_url.startswith("postgresql+asyncpg://"):
+            raw_url = "postgresql+asyncpg://" + raw_url.removeprefix("postgres://")
+        elif raw_url.startswith("postgresql://"):
+            raw_url = "postgresql+asyncpg://" + raw_url.removeprefix("postgresql://")
+        elif not raw_url.startswith("postgresql+asyncpg://"):
             raise ValueError("DATABASE_URL must be a PostgreSQL connection URI")
-        return candidate_secret
+        return SecretStr(_normalize_asyncpg_query_params(raw_url))
 
     @field_validator("default_timezone")
     @classmethod
@@ -63,6 +64,27 @@ class AppSettings(BaseSettings):
     def cors_origin_list(self) -> list[str]:
         """Return parsed non-empty CORS allowed origin URLs."""
         return [origin.strip() for origin in self.cors_allowed_origins.split(",") if origin.strip()]
+
+
+def _normalize_asyncpg_query_params(database_url: str) -> str:
+    """Translate libpq query params (e.g. sslmode) into asyncpg-compatible params."""
+    parts = urlsplit(database_url)
+    if not parts.query:
+        return database_url
+    raw_pairs = parse_qsl(parts.query, keep_blank_values=True)
+    has_ssl = any(key.lower() == "ssl" for key, _ in raw_pairs)
+    normalized_pairs: list[tuple[str, str]] = []
+    for key, value in raw_pairs:
+        lowered = key.lower()
+        if lowered == "channel_binding":
+            continue
+        if lowered == "sslmode":
+            if not has_ssl and value:
+                normalized_pairs.append(("ssl", value))
+                has_ssl = True
+            continue
+        normalized_pairs.append((key, value))
+    return urlunsplit(parts._replace(query=urlencode(normalized_pairs)))
 
 
 def load_settings() -> AppSettings:

@@ -24,7 +24,7 @@ USER wayfare
 
 EXPOSE 8000
 
-HEALTHCHECK --interval=15s --timeout=4s --start-period=10s --retries=3 \
-    CMD ["/app/backend/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=3)"]
+HEALTHCHECK --interval=15s --timeout=4s --start-period=15s --retries=3 \
+    CMD ["sh", "-c", "/app/backend/.venv/bin/python -c \"import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\\\"PORT\\\", \\\"8000\\\")}/health/live', timeout=3)\""]
 
-CMD ["uv", "run", "--no-dev", "granian", "--interface", "asgi", "--host", "0.0.0.0", "--port", "8000", "--factory", "wayfare.main:create_app"]
+CMD ["sh", "-c", "uv run --no-dev alembic upgrade head && exec uv run --no-dev granian --interface asgi --host 0.0.0.0 --port \"${PORT:-8000}\" --factory wayfare.main:create_app"]
