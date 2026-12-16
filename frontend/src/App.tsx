@@ -29,11 +29,13 @@ import { ConfettiPop } from "./components/ConfettiPop";
 import {
   IconArrowRight,
   IconBrandMark,
+  IconGitHub,
   IconMoon,
   IconSliders,
   IconSun,
 } from "./components/Icons";
 import { MicroSurveyDialog, type SurveyPromptTarget } from "./components/MicroSurveyDialog";
+import { GITHUB_REPO_URL, OpenSourceCard } from "./components/OpenSourceCard";
 import { PreferencesPanel } from "./components/PreferencesPanel";
 import { ToastRegion } from "./components/ToastRegion";
 import { type TracedRouteSavePayload, TransitMap } from "./components/TransitMap";
@@ -1682,6 +1684,17 @@ export function App() {
         </div>
 
         <div className="topbar-cluster topbar-actions-cluster">
+          <a
+            className="btn btn-icon"
+            href={GITHUB_REPO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Wayfare on GitHub"
+            data-testid="topbar-github-link"
+          >
+            <IconGitHub size={16} />
+          </a>
+
           <button
             type="button"
             className="btn btn-icon"
@@ -1862,6 +1875,8 @@ export function App() {
               })
             }
           />
+
+          <OpenSourceCard isOnline={isOnline} />
         </div>
       </main>
 

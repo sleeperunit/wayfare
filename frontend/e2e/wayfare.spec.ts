@@ -22,6 +22,13 @@ test.describe("Wayfare simplified spatial PWA flows", () => {
       }
     });
 
+    await page.route("https://api.github.com/repos/**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ stargazers_count: 0 }),
+      });
+    });
     await page.route("**/api/v1/devices/register", async (route) => {
       await route.fulfill({
         status: 201,
@@ -236,6 +243,15 @@ test.describe("Wayfare simplified spatial PWA flows", () => {
     await expect(page.getByTestId("itinerary-card").first()).toContainText("No fare set yet");
     await expect(page.getByTestId("itinerary-card").first()).not.toContainText("Tell driver:");
     await expect(page.getByTestId("set-route-fare-btn")).toBeVisible();
+    await expect(page.getByTestId("topbar-github-link")).toHaveAttribute(
+      "href",
+      /github\.com\/.+\/wayfare/,
+    );
+    await expect(page.getByTestId("open-source-card")).toContainText("Built in the open");
+    await expect(page.getByTestId("github-star-link")).toHaveAttribute(
+      "href",
+      /github\.com\/.+\/wayfare/,
+    );
     await expect(page.getByTestId("offline-schematic-svg")).toBeVisible();
 
     // 2. Cream light mode default, dark depth toggle, dissolve input clear, and route swap work
@@ -400,6 +416,13 @@ test.describe("Wayfare simplified spatial PWA flows", () => {
   test("should keep all controls within viewport bounds and minimize route finder cleanly across mobile and widescreen viewports", async ({
     page,
   }) => {
+    await page.route("https://api.github.com/repos/**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ stargazers_count: 0 }),
+      });
+    });
     await page.route("**/api/v1/**", async (route) => {
       const url = route.request().url();
       if (url.includes("/devices/register")) {
@@ -449,6 +472,7 @@ test.describe("Wayfare simplified spatial PWA flows", () => {
       // 2. Key persistent controls stay strictly inside viewport bounds
       for (const selector of [
         ".floating-topbar",
+        "[data-testid='topbar-github-link']",
         "[data-testid='theme-toggle-btn']",
         "[data-testid='open-preferences-btn']",
         ".map-hud-top",
