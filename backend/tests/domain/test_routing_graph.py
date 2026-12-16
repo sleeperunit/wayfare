@@ -1,0 +1,161 @@
+"""Tests for multi-criteria A-to-B routing across Port Harcourt, Umuahia, and corridor."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from wayfare.domain.models import CorridorEdge, StopZoneNode, VehicleMode
+from wayfare.domain.routing_graph import find_itineraries, resolve_stop_candidates
+
+_PACKS_DIR = Path(__file__).resolve().parents[3] / "packs"
+
+
+def _load_all_pack_graph() -> tuple[list[StopZoneNode], list[CorridorEdge]]:
+    stops: list[StopZoneNode] = []
+    corridors: list[CorridorEdge] = []
+    for pack_path in sorted(_PACKS_DIR.glob("*.json")):
+        pack_payload = json.loads(pack_path.read_text(encoding="utf-8"))
+        pack_id = str(pack_payload["pack_id"])
+        for landmark in pack_payload["landmarks"]:
+            stops.append(
+                StopZoneNode(
+                    slug=str(landmark["slug"]),
+                    name=str(landmark["name"]),
+                    aliases=tuple(str(alias) for alias in landmark["aliases"]),
+                    latitude=float(landmark["latitude"]),
+                    longitude=float(landmark["longitude"]),
+                    boarding_hint=str(landmark["boarding_hint"]),
+                    pack_id=pack_id,
+                )
+            )
+        for edge in pack_payload["seed_corridors"]:
+            corridors.append(
+                CorridorEdge(
+                    slug=str(edge["slug"]),
+                    origin_slug=str(edge["origin_slug"]),
+                    destination_slug=str(edge["destination_slug"]),
+                    callout_label=str(edge["callout_label"]),
+                    vehicle_modes=tuple(VehicleMode(slug) for slug in edge["vehicle_modes"]),
+                    fare_min=int(edge["off_peak_fare_min"]),
+                    fare_max=int(edge["peak_fare_max"]),
+                    estimated_minutes=int(edge["estimated_minutes"]),
+                    headway_minutes=int(edge["headway_minutes"]),
+                )
+            )
+    return stops, corridors
+
+
+def test_should_route_choba_to_mile1_as_single_direct_itinerary() -> None:
+    # Arrange
+    stops, corridors = _load_all_pack_graph()
+
+    # Act
+    itineraries = find_itineraries(stops, corridors, "uniport", "mile 1")
+
+    # Assert
+    assert len(itineraries) == 1
+    direct_option = itineraries[0]
+    assert direct_option.strategy_label == "Direct"
+    assert direct_option.transfer_count == 0
+    assert len(direct_option.legs) == 1
+    assert direct_option.legs[0].callout_label == ""
+    assert direct_option.total_fare_min == 0
+    assert direct_option.total_fare_max == 0
+    assert "Choba" in direct_option.legs[0].origin_name
+    assert "Mile 1" in direct_option.legs[0].destination_name
+
+
+def test_should_route_world_bank_to_umudike_as_single_direct_itinerary() -> None:
+    # Arrange
+    stops, corridors = _load_all_pack_graph()
+
+    # Act
+    itineraries = find_itineraries(stops, corridors, "world bank", "mouau")
+
+    # Assert
+    assert len(itineraries) == 1
+    direct_option = itineraries[0]
+    assert direct_option.strategy_label == "Direct"
+    assert direct_option.transfer_count == 0
+    assert len(direct_option.legs) == 1
+
+
+def test_should_route_cross_state_from_port_harcourt_to_umuahia() -> None:
+    # Arrange
+    stops, corridors = _load_all_pack_graph()
+
+    # Act
+    itineraries = find_itineraries(stops, corridors, "waterlines", "isi gate")
+
+    # Assert
+    assert itineraries
+    intercity = itineraries[0]
+    assert intercity.total_fare_min == 0
+    assert intercity.total_fare_max == 0
+    assert intercity.legs[0].origin_name == "Waterlines Junction"
+    assert intercity.legs[-1].destination_name == "Isi Gate Central Hub"
+
+
+def test_should_route_nationwide_with_direct_first_and_clean_disambiguation() -> None:
+    # Arrange
+    stops, corridors = _load_all_pack_graph()
+
+    # Act
+    lagos_urban = find_itineraries(stops, corridors, "oshodi", "lekki")
+    abuja_urban = find_itineraries(stops, corridors, "berger abuja", "gwagwalada")
+    interstate = find_itineraries(stops, corridors, "lagos", "abuja")
+    lagos_to_ph = find_itineraries(stops, corridors, "lagos", "port harcourt")
+    far_north = find_itineraries(stops, corridors, "sokoto", "maiduguri")
+    abuja_matches = resolve_stop_candidates(stops, "abuja", limit=5)
+
+    # Assert
+    assert lagos_urban and lagos_urban[0].transfer_count == 0
+    assert abuja_urban and abuja_urban[0].transfer_count == 0
+    assert interstate and interstate[0].transfer_count == 0
+    assert interstate[0].legs[0].callout_label == ""
+    assert lagos_to_ph and lagos_to_ph[0].transfer_count == 0
+    assert lagos_to_ph[0].legs[0].destination_name == "Waterlines Junction"
+    assert far_north and far_north[0].transfer_count == 0
+    assert all(candidate.slug != "choba-uniport" for candidate in abuja_matches)
+
+
+def test_should_prioritize_community_traced_detour_over_shorter_unedited_subsegments() -> None:
+    # Arrange: add a community-traced detour for Rumuokoro -> Waterlines that is longer than
+    # the unedited trunk sub-segments passing through Rumuokoro and Waterlines.
+    stops, corridors = _load_all_pack_graph()
+    detour_edge = CorridorEdge(
+        slug="user-rumuokoro-to-waterlines-detour",
+        origin_slug="rumuokoro",
+        destination_slug="waterlines",
+        callout_label="Waterlines via Ada George",
+        vehicle_modes=(VehicleMode.BUS,),
+        fare_min=300,
+        fare_max=400,
+        estimated_minutes=22,
+        headway_minutes=8,
+        coordinates=(
+            (6.9985, 4.86705),
+            (6.9780, 4.8560),
+            (6.9765, 4.8320),
+            (7.00996, 4.81553),
+        ),
+        verification_status="community_traced",
+    )
+    updated_corridors = [
+        corridor
+        for corridor in corridors
+        if not (corridor.origin_slug == "rumuokoro" and corridor.destination_slug == "waterlines")
+    ]
+    # Place the community-traced detour FIRST so later shorter sub-segments try to overwrite it
+    corridors_with_detour = [detour_edge, *updated_corridors]
+
+    # Act
+    itineraries = find_itineraries(
+        stops, corridors_with_detour, "Rumuokoro Junction", "Waterlines Junction"
+    )
+
+    # Assert
+    assert itineraries
+    primary_leg = itineraries[0].legs[0]
+    assert primary_leg.corridor_slug == "user-rumuokoro-to-waterlines-detour"
