@@ -274,5 +274,5 @@ async def _get_json(
             return None
         body = response.json()
         return body if isinstance(body, dict) else None
-    except httpx.HTTPError, ValueError:
+    except (httpx.HTTPError, ValueError):
         return None
