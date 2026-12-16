@@ -33,6 +33,9 @@ frontend/playwright-report/
 test-results/
 frontend/test-results/
 
+# Local docs
+docs/
+
 # OS / Editor
 .DS_Store
 *.swp

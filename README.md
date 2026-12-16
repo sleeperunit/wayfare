@@ -28,8 +28,7 @@ Riders participate without creating an account. An ECDSA P-256 device identity g
 │   ├── src/                # UI components, offline router worker, IndexedDB outbox, DeviceBridge
 │   ├── tests/              # Vitest unit suites
 │   └── e2e/                # Playwright end-to-end & multi-viewport responsive suites
-├── packs/                  # Declarative JSON City Packs, JSON Schema, and sample GPX traces
-└── docs/                   # Production deployment guide and Phase 2 native bridge specification
+└── packs/                  # Declarative JSON City Packs, JSON Schema, and sample GPX traces
 ```
 
 ## Prerequisites
@@ -90,8 +89,6 @@ cp .env.example .env
 # Populate VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY in .env
 docker compose up -d --build
 ```
-
-For HTTPS reverse-proxy setup, managed cloud deployments, backups, and rollout procedures, see [docs/deployment.md](docs/deployment.md).
 
 ## Configuration
 
