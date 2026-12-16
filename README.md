@@ -1,29 +1,35 @@
 # Wayfare
 
-Wayfare is an open-source, offline-first public transit and transport fare ("Tfare") mapper Progressive Web App (PWA) built for informal bus, minibus, tricycle (*keke*), shared cab, and interstate commuter networks.
+Wayfare is an offline-first transport discovery and fare-mapping platform for Nigeria's informal transit networks. It helps commuters find routes, compare fares, and share local transport updates across danfo buses, minibuses, keke, shared taxis, and interstate transport.
 
-Riders participate without creating an account. An ECDSA P-256 device identity generated in WebCrypto signs fare reports, route edits, and live community fare questions while preserving commuter privacy.
+Built around community-contributed data and offline routing, Wayfare makes navigating Nigeria's fragmented transport networks easier, even when mobile connectivity is unreliable.
 
 ## Features
 
-- **Zero-Account Participation**: Cryptographic ECDSA P-256 request signing (`X-Device-Id`, `X-Timestamp`, `X-Signature`, `Idempotency-Key`) with automatic identity recovery and zero personal identifiers.
-- **Offline-First Nationwide Routing**: Bundled City Packs covering all 36 Nigerian states and FCT Abuja run inside a dedicated Web Worker (`routing.worker.ts`) for instant 1-leg Direct A-to-B routing without mobile data, paired with live OpenStreetMap place lookup and OSRM street snapping when online.
-- **Dual Map Modes & Interactive Route Editing**: Switch between an offline schematic **Diagram** and an online MapLibre GL **Street Map**. Commuters can trace updated street alignments, drag or re-pin destinations, snap polylines to roads, and broadcast route-update pings to nearby riders.
-- **Motion-Aware Floating Fare Orb**: AssistiveTouch-style floating action button that mutes when idle, pulses on detected ride motion, and records optional privacy-trimmed GPS tracks or `.gpx` uploads alongside fare, vehicle mode, traffic/weather conditions, boarding hints, and optional driver callouts.
-- **Geo-Targeted "Ask People" Micro-Surveys**: Commuters can ask riders near a corridor (matched via H3 resolution-8 spatial cells and subscribed travel zones) for current fares. Replies are filtered with Median Absolute Deviation (MAD) outlier rejection and synced back onto the transit graph.
-- **Open Transit Data Exports**: Every City Pack exposes live ETag-cached JSON bundles, ODbL-1.0 GeoJSON (`export.geojson`), and GTFS-Frequency archives (`export.gtfs.zip`).
+- **No Account Required**: Participate without registering or sharing personal information. Device-based ECDSA P-256 request signing, automatic identity recovery, and idempotent requests provide secure participation without conventional user accounts.
+
+- **Offline-First Route Discovery**: Bundled City Packs cover all 36 states and the FCT, enabling direct A-to-B route discovery without an internet connection. Online services add OpenStreetMap place lookup and OSRM road snapping.
+
+- **Interactive Route Mapping**: Switch between an offline schematic diagram and an online MapLibre street map. Edit routes, reposition stops, align paths with roads, and share route updates with nearby commuters.
+
+- **Community-Powered Fare Updates**: Record fares alongside transport modes, traffic conditions, boarding information, and optional GPS tracks. Commuters can also ask nearby riders for current fares through location-targeted micro-surveys.
+
+- **Privacy-Conscious Journey Recording**: Use the floating fare control to record optional journey details, including privacy-trimmed GPS tracks and GPX imports, without requiring continuous location sharing.
+
+- **Open Transit Data**: Every City Pack exposes cached JSON data, ODbL-licensed GeoJSON exports, and GTFS-Frequency archives for interoperability and further development.
 
 ## Repository Layout
 
 ```text
 .
-├── backend/                # Python 3.14 FastAPI + Granian ASGI API & PostGIS persistence
+├── backend/                # Python 3.13+ FastAPI + Granian ASGI API & PostGIS persistence
 │   ├── alembic/            # Async SQLAlchemy / GeoAlchemy2 schema migrations
 │   ├── src/wayfare/
 │   │   ├── domain/         # Pure domain logic (routing, map-matching, MAD fares, H3 targeting)
 │   │   ├── infrastructure/ # PostGIS repositories, OSRM road router, RFC 8291/8292 Web Push
 │   │   └── transport/      # FastAPI routers, Pydantic v2 contracts, ECDSA auth & rate limiting
 │   └── tests/              # Unit, property-based (Hypothesis), and Testcontainers PostGIS suites
+├── docker/                 # Container Dockerfiles for Docker Compose builds (backend & frontend)
 ├── frontend/               # React 19 + TypeScript 6 + Vite 7 + MapLibre GL + Workbox PWA
 │   ├── src/                # UI components, offline router worker, IndexedDB outbox, DeviceBridge
 │   ├── tests/              # Vitest unit suites
@@ -35,7 +41,7 @@ Riders participate without creating an account. An ECDSA P-256 device identity g
 
 - **Python** 3.13 or 3.14 with [`uv`](https://docs.astral.sh/uv/)
 - **Node.js** 22+ and `npm`
-- **PostgreSQL 17 + PostGIS 3.5** (via Docker or local installation)
+- **PostgreSQL 16+ with PostGIS 3.5+** (local Docker Compose uses `postgis/postgis:17-3.5-alpine`)
 
 ## Quickstart (Local Development)
 
@@ -94,19 +100,22 @@ docker compose up -d --build
 
 | Variable | Required | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `DATABASE_URL` | Yes | — | PostgreSQL URI (`postgres://`, `postgresql://`, or `postgresql+asyncpg://`) |
+| `DATABASE_URL` | Yes | — | PostgreSQL URI (`postgres://`, `postgresql://`, or `postgresql+asyncpg://`; `sslmode=` auto-normalized) |
 | `VAPID_PUBLIC_KEY` | Yes | — | Base64url RFC 8292 VAPID public key for Web Push |
 | `VAPID_PRIVATE_KEY` | Yes | — | Base64url or PEM RFC 8292 VAPID private key |
 | `VAPID_SUBJECT` | No | `mailto:ops@wayfare.local` | Contact URI (`mailto:` or `https://`) included in VAPID JWTs |
 | `ENVIRONMENT` | No | `development` | `development`, `staging`, or `production` (disables `/docs` in `production`) |
 | `CORS_ALLOWED_ORIGINS` | No | `http://localhost:5173` | Comma-separated allowed browser origins |
 | `DEFAULT_TIMEZONE` | No | `Africa/Lagos` | IANA timezone fallback for quiet-hours enforcement |
+| `LOG_LEVEL` | No | `INFO` | Structured JSON log verbosity (`DEBUG`, `INFO`, `WARNING`, `ERROR`) |
+| `PACKS_DIRECTORY` | No | `../packs` | Path to declarative City Pack JSON files (auto-resolved from repo root if unset) |
 | `RATE_LIMIT_REQUESTS_PER_MINUTE` | No | `60` | Per-device / IP token-bucket request limit |
 | `SURVEY_SCHEDULER_ENABLED` | No | `true` | Enables background staleness micro-survey worker |
 | `SURVEY_SCHEDULER_INTERVAL_SECONDS` | No | `1200` | Interval between background survey cycles |
 | `ROAD_ROUTING_ENABLED` | No | `true` | Enables server-side OSRM street snapping for traced routes |
 | `OSRM_BASE_URL` | No | `https://router.project-osrm.org` | OSRM HTTP routing base URL (point to self-hosted OSRM in high-volume prod) |
 | `VITE_API_BASE_URL` | No | `""` | Frontend build-time API origin when hosting PWA and API on separate domains |
+| `VITE_GITHUB_REPO_URL` | No | `https://github.com/sleeperunit/wayfare` | Frontend build-time GitHub repository URL for the topbar link and star button |
 
 ## Verification & Testing
 
