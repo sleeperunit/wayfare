@@ -247,7 +247,7 @@ test.describe("Wayfare simplified spatial PWA flows", () => {
       "href",
       /github\.com\/.+\/wayfare/,
     );
-    await expect(page.getByTestId("open-source-card")).toContainText("Built in the open");
+    await expect(page.getByTestId("github-star-link")).toContainText("Star on GitHub");
     await expect(page.getByTestId("github-star-link")).toHaveAttribute(
       "href",
       /github\.com\/.+\/wayfare/,

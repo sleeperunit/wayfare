@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { IconGitHub, IconStar } from "./Icons";
 
-const DEFAULT_GITHUB_URL = "https://github.com/iamprecieee/wayfare";
+const DEFAULT_GITHUB_URL = "https://github.com/sleeperunit/wayfare";
 const STAR_CACHE_KEY = "wayfare-github-stars-cache";
 
 export const GITHUB_REPO_URL = (
@@ -47,38 +47,25 @@ export function OpenSourceCard({ isOnline }: OpenSourceCardProps) {
   }, [isOnline, starCount]);
 
   return (
-    <section className="oss-card" aria-labelledby="oss-heading" data-testid="open-source-card">
-      <div className="oss-eyebrow">
-        <span className="oss-eyebrow-dot" aria-hidden="true" />
-        <span>Built in the open</span>
-      </div>
-      <h2 id="oss-heading" className="oss-heading">
-        Inspect it. Run it. Improve it.
-      </h2>
-      <p className="oss-body">
-        Our routing engine, offline PWA, and City Packs are MIT-licensed and open to contributions.
-        Inspect the code, add your city, and help map real fares.
-      </p>
-      <div className="oss-actions">
-        <a
-          className="btn btn-primary oss-star-btn"
-          href={GITHUB_REPO_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          data-testid="github-star-link"
-        >
-          <IconGitHub size={16} />
-          <span>Star on GitHub</span>
-          {starCount !== null && starCount > 0 ? (
-            <span className="oss-star-pill tabular-nums">
-              <IconStar size={11} />
-              <span>{formatCompactStars(starCount)}</span>
-            </span>
-          ) : (
-            <span className="oss-star-pill">MIT</span>
-          )}
-        </a>
-      </div>
+    <section className="oss-card" aria-label="Wayfare on GitHub" data-testid="open-source-card">
+      <a
+        className="btn btn-primary oss-star-btn"
+        href={GITHUB_REPO_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-testid="github-star-link"
+      >
+        <IconGitHub size={16} />
+        <span>Star on GitHub</span>
+        {starCount !== null && starCount > 0 ? (
+          <span className="oss-star-pill tabular-nums">
+            <IconStar size={11} />
+            <span>{formatCompactStars(starCount)}</span>
+          </span>
+        ) : (
+          <span className="oss-star-pill">MIT</span>
+        )}
+      </a>
     </section>
   );
 }
