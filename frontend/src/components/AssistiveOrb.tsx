@@ -120,6 +120,7 @@ export function AssistiveOrb({
     latestLeft: number;
     latestTop: number;
   } | null>(null);
+  const suppressClickRef = useRef(false);
   const idleTimerRef = useRef<number | null>(null);
   const stopRideCleanupRef = useRef<(() => void) | null>(null);
   const releaseWakeLockRef = useRef<(() => Promise<void>) | null>(null);
@@ -255,6 +256,7 @@ export function AssistiveOrb({
       return;
     }
     resetIdleTimer();
+    suppressClickRef.current = false;
     const button = orbButtonRef.current;
     if (!button) {
       return;
@@ -305,9 +307,11 @@ export function AssistiveOrb({
       return;
     }
     if (!dragInfo.moved) {
-      openTransitDialog();
+      // Dialog opens from the click event (below) so the touch's trailing
+      // click can't land on the freshly-opened modal backdrop and dismiss it.
       return;
     }
+    suppressClickRef.current = true;
     const snapped = snapToEdge(dragInfo.latestLeft, dragInfo.latestTop);
     setIsSnapping(true);
     setPosition(snapped.coords);
@@ -472,6 +476,13 @@ export function AssistiveOrb({
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
+          onClick={() => {
+            if (suppressClickRef.current) {
+              suppressClickRef.current = false;
+              return;
+            }
+            openTransitDialog();
+          }}
           onLostPointerCapture={() => setIsDragging(false)}
           onKeyDown={handleKeyDown}
           onFocus={resetIdleTimer}

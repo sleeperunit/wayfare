@@ -1870,6 +1870,13 @@ dialog[popover] {
   }
 }
 
+/* Flat fallback for mobile browsers without CSS nesting / @starting-style support:
+   without it the dialog stays at opacity 0 and only the blurred backdrop shows. */
+dialog[open]:not([data-closing]) {
+  opacity: 1;
+  transform: none;
+}
+
 dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
