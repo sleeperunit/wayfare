@@ -21,8 +21,18 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    """Create PostGIS extension, spatial tables, constraints, and indexes."""
-    op.execute("CREATE EXTENSION IF NOT EXISTS postgis")
+    """Create PostGIS extension (when not pre-enabled), spatial tables, constraints, and indexes."""
+    op.execute(
+        """
+        DO $$
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'postgis') THEN
+                CREATE EXTENSION postgis;
+            END IF;
+        END
+        $$;
+        """
+    )
     _create_anonymous_devices()
     _create_city_packs()
     _create_stop_zones()
