@@ -1,3 +1,4 @@
+import { refreshCityPacks } from "./city_packs";
 import {
   buildSignedRequestHeaders,
   clearRegisteredDeviceId,
@@ -157,37 +158,7 @@ export async function fetchVapidPublicKey(): Promise<string> {
 export async function syncCityPacksFromServer(
   existingPacks: readonly CompiledCityPack[],
 ): Promise<CompiledCityPack[]> {
-  const listResponse = await fetchWithTimeout("/api/v1/packs");
-  if (!listResponse.ok) {
-    throw new Error(`Failed to fetch pack catalog (${listResponse.status})`);
-  }
-  const rawCatalog = (await listResponse.json()) as unknown;
-  if (!Array.isArray(rawCatalog)) {
-    throw new Error("Invalid pack catalog response");
-  }
-  const catalog = rawCatalog as { pack_id: string }[];
-  const existingById = new Map(existingPacks.map((pack) => [pack.pack_id, pack]));
-  const updatedPacks: CompiledCityPack[] = [];
-  for (const entry of catalog) {
-    const cached = existingById.get(entry.pack_id);
-    const headers: Record<string, string> = {};
-    if (cached?.etag) {
-      headers["If-None-Match"] = cached.etag;
-    }
-    const bundleResponse = await fetchWithTimeout(`/api/v1/packs/${entry.pack_id}/bundle`, {
-      headers,
-    });
-    if (bundleResponse.status === 304 && cached) {
-      updatedPacks.push(cached);
-      continue;
-    }
-    if (bundleResponse.ok) {
-      const bundle = (await bundleResponse.json()) as CompiledCityPack;
-      const etag = bundleResponse.headers.get("etag") ?? undefined;
-      updatedPacks.push({ ...bundle, etag });
-    }
-  }
-  return updatedPacks;
+  return refreshCityPacks(existingPacks, fetchWithTimeout);
 }
 
 export async function syncDevicePresence(
