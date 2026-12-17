@@ -27,5 +27,9 @@ export interface DeviceBridge {
   ): () => void;
   acquireWakeLock(): Promise<() => Promise<void>>;
   requestCurrentLocation(): Promise<GeoFix>;
+  requestWebPushPermission(): Promise<NotificationPermission | null>;
+  getWebPushSubscription(): Promise<PushSubscriptionJSON | null>;
   subscribeWebPush(vapidPublicKey: string): Promise<PushSubscriptionJSON | null>;
+  /** Resolves true if no subscription remains, including when already unsubscribed. */
+  unsubscribeWebPush(): Promise<boolean>;
 }

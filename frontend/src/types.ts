@@ -141,7 +141,7 @@ export interface RecordedGpsPoint {
 }
 
 export interface UserPreferences {
-  readonly activePackIds: readonly string[];
+
   readonly commuteZoneSlugs: readonly string[];
   readonly weeklySurveyCap: number;
   readonly quietHoursStart: string;

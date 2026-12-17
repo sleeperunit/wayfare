@@ -264,9 +264,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
       rollupOptions: {
         output: {
           manualChunks(id: string) {
-            if (id.includes("node_modules/h3-js")) {
-              return "h3-spatial";
-            }
+
             if (id.includes("node_modules/react") || id.includes("node_modules/scheduler")) {
               return "react-vendor";
             }

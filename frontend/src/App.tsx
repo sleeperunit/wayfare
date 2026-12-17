@@ -1,21 +1,21 @@
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { latLngToCell } from "h3-js";
+import { useFarePrompts } from "./useFarePrompts";
+import { usePreferences } from "./usePreferences";
 import {
   askLiveFareQuestion,
   ensureRegisteredIdentity,
   fetchMyLatestQuestion,
-  fetchOpenCommunityQuestions,
-  fetchPendingSurveys,
+
   fetchQuestionStatus,
   fetchRecentAreaRouteUpdates,
-  fetchVapidPublicKey,
+
   flushOfflineOutbox,
   replyToOpenQuestion,
   submitSurveyAnswerOrQueue,
   submitTracedRouteEdit,
   submitTripOrQueueOffline,
   syncCityPacksFromServer,
-  syncDevicePresence,
+
   type SurveyAnswerInput,
   type TripSubmitInput,
 } from "./api/client";
@@ -34,7 +34,7 @@ import {
   IconSliders,
   IconSun,
 } from "./components/Icons";
-import { MicroSurveyDialog, type SurveyPromptTarget } from "./components/MicroSurveyDialog";
+import { MicroSurveyDialog } from "./components/MicroSurveyDialog";
 import { GITHUB_REPO_URL, OpenSourceCard } from "./components/OpenSourceCard";
 import { PreferencesPanel } from "./components/PreferencesPanel";
 import { ToastRegion } from "./components/ToastRegion";
@@ -54,7 +54,7 @@ import {
   loadCachedPacks,
   loadUserPreferences,
   saveCachedPacks,
-  saveUserPreferences,
+
 } from "./storage/offline_store";
 import type {
   CompiledCityPack,
@@ -62,30 +62,12 @@ import type {
   FareSummaryView,
   ItineraryResult,
   LiveQuestionState,
-  PendingSurveyItem,
+
   StopZoneItem,
   ToastNotice,
-  UserPreferences,
+
 } from "./types";
 import type { RoutingWorkerRequest, RoutingWorkerResponse } from "./workers/routing.worker";
-
-const ALL_PACK_IDS = [
-  "ng-rivers-ph",
-  "ng-abia-umuahia",
-  "ng-rivers-abia-corridor",
-  "ng-nationwide",
-] as const;
-
-const DEFAULT_PREFS: UserPreferences = {
-  activePackIds: ALL_PACK_IDS,
-  commuteZoneSlugs: ["lagos-oshodi", "abuja-utako-berger", "rumuokoro", "isi-gate"],
-  weeklySurveyCap: 2,
-  quietHoursStart: "21:30",
-  quietHoursEnd: "06:30",
-  isSurveysPaused: false,
-  isMotionPulsePaused: false,
-  isPushEnabled: false,
-};
 
 type DockSizeState = "minimized" | "default" | "expanded";
 
@@ -222,7 +204,7 @@ export function App() {
   } | null>(null);
   const initialRoute = useMemo(() => loadPersistedRouteState(), []);
   const [allPacks, setAllPacks] = useState<readonly CompiledCityPack[]>(BUNDLED_CITY_PACKS);
-  const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_PREFS);
+
   const [isOnline, setIsOnline] = useState<boolean>(() => navigator.onLine);
   const [currentDeviceId, setCurrentDeviceId] = useState<string | null>(null);
   const [originQuery, setOriginQuery] = useState(initialRoute.originQuery);
@@ -237,11 +219,6 @@ export function App() {
     loadPersistedQuestionState(),
   );
   const [isAskingLive, setIsAskingLive] = useState(false);
-  const [pendingSurveys, setPendingSurveys] = useState<PendingSurveyItem[]>([]);
-  const [communityQuestions, setCommunityQuestions] = useState<LiveQuestionState[]>([]);
-  const [activeSurvey, setActiveSurvey] = useState<PendingSurveyItem | SurveyPromptTarget | null>(
-    null,
-  );
   const [shareOpenRequest, setShareOpenRequest] = useState<ShareFareOpenRequest | null>(null);
   const [queuedCount, setQueuedCount] = useState(0);
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
@@ -256,6 +233,15 @@ export function App() {
     const id = crypto.randomUUID();
     setToasts((current) => [...current.slice(-3), { id, message }]);
   }, []);
+
+  const {
+    preferences, handleUpdatePreferences, handleTogglePush, isPushBusy,
+    initializePreferences, isInitialized,
+  } = usePreferences(bridge, isOnline, pushToast);
+  const { firstPendingPrompt, activeSurvey, setActiveSurvey, dismissPrompt } = useFarePrompts(
+    isInitialized && !preferences.isSurveysPaused,
+    isOnline,
+  );
 
   const dismissToast = useCallback((toastId: string) => {
     setToasts((current) => current.filter((toast) => toast.id !== toastId));
@@ -358,7 +344,7 @@ export function App() {
 
   const announceUnseenAreaUpdates = useCallback(
     async (zoneSlugs: readonly string[]) => {
-      if (!navigator.onLine) return;
+      if (!navigator.onLine || zoneSlugs.length === 0) return;
       const updates = await fetchRecentAreaRouteUpdates(zoneSlugs);
       if (updates.length === 0) return;
       let seenSet: Set<string>;
@@ -473,8 +459,7 @@ export function App() {
       if (localIdentity?.deviceId) {
         setCurrentDeviceId(localIdentity.deviceId);
       }
-      const normalizedPrefs = { ...storedPrefs, activePackIds: ALL_PACK_IDS };
-      setPreferences(normalizedPrefs);
+      initializePreferences(storedPrefs);
       setQueuedCount(pendingMutations.length);
       const initialPacks = upgradeCachedPacksIfOutdated(cachedPacks, BUNDLED_CITY_PACKS);
       if (cachedPacks.length === 0 || initialPacks !== cachedPacks) {
@@ -493,7 +478,7 @@ export function App() {
           if (!isCancelled && registeredIdentity.deviceId) {
             setCurrentDeviceId(registeredIdentity.deviceId);
           }
-          await syncDevicePresence(normalizedPrefs);
+
         } catch {
           // Keep offline identity active
         }
@@ -540,34 +525,15 @@ export function App() {
           // Will retry outbox flush when online
         }
 
-        try {
-          const [pending, openQs] = await Promise.all([
-            fetchPendingSurveys(),
-            fetchOpenCommunityQuestions(),
-          ]);
-          if (!isCancelled) {
-            setPendingSurveys(pending);
-            setCommunityQuestions(openQs);
-            handleDeepLinks(pending);
-          }
-        } catch {
-          // Ignore survey polling failure
-        }
-
+        handleQuestionLink();
         await restoreSavedLiveQuestion();
-        await announceUnseenAreaUpdates(normalizedPrefs.commuteZoneSlugs);
+        await announceUnseenAreaUpdates(storedPrefs.commuteZoneSlugs);
       }
     };
 
-    const handleDeepLinks = (pendingList: readonly PendingSurveyItem[]): void => {
+    const handleQuestionLink = (): void => {
       const pathName = window.location.pathname;
-      if (pathName.startsWith("/survey/")) {
-        const dispatchId = pathName.replace("/survey/", "").trim();
-        const found = pendingList.find((entry) => entry.dispatch_id === dispatchId);
-        if (found) {
-          setActiveSurvey(found);
-        }
-      } else if (pathName.startsWith("/questions/")) {
+      if (pathName.startsWith("/questions/")) {
         const questionId = pathName.replace("/questions/", "").trim();
         if (questionId) {
           void fetchQuestionStatus(questionId)
@@ -586,6 +552,7 @@ export function App() {
     };
   }, [
     announceUnseenAreaUpdates,
+    initializePreferences,
     maybeCelebrateQuestionAnswer,
     pushToast,
     runRouteSearch,
@@ -1384,7 +1351,7 @@ export function App() {
   ): Promise<void> => {
     if (isQuestion) {
       const updated = await replyToOpenQuestion(targetId, payload);
-      setCommunityQuestions((curr) => curr.filter((q) => q.question_id !== targetId));
+      dismissPrompt(targetId);
       if (liveQuestion?.question_id === targetId) {
         setLiveQuestion(updated);
         savePersistedQuestionState(updated);
@@ -1401,7 +1368,7 @@ export function App() {
       return;
     }
     const result = await submitSurveyAnswerOrQueue(targetId, payload);
-    setPendingSurveys((current) => current.filter((item) => item.dispatch_id !== targetId));
+    dismissPrompt(targetId);
     setQueuedCount((await listQueuedMutations()).length);
     pushToast(
       result.queuedOffline
@@ -1410,43 +1377,6 @@ export function App() {
           ? "Question skipped."
           : "Thanks — your fare report helped update this route.",
     );
-  };
-
-  const handleUpdatePreferences = async (nextPrefs: UserPreferences): Promise<void> => {
-    setPreferences(nextPrefs);
-    await saveUserPreferences(nextPrefs);
-    if (navigator.onLine) {
-      try {
-        let coarseCells: string[] | undefined;
-        try {
-          const fix = await bridge.requestCurrentLocation();
-          coarseCells = [latLngToCell(fix.latitude, fix.longitude, 8)];
-        } catch {
-          coarseCells = undefined;
-        }
-        await syncDevicePresence(nextPrefs, coarseCells);
-      } catch {
-        // Local preferences still persist offline.
-      }
-    }
-  };
-
-  const handleEnablePush = async (): Promise<void> => {
-    try {
-      const vapidKey = await fetchVapidPublicKey();
-      const subscription = await bridge.subscribeWebPush(vapidKey);
-      if (!subscription) {
-        pushToast("Notifications were not allowed in your browser.");
-        return;
-      }
-      const nextPrefs = { ...preferences, isPushEnabled: true };
-      setPreferences(nextPrefs);
-      await saveUserPreferences(nextPrefs);
-      await syncDevicePresence(nextPrefs, undefined, subscription);
-      pushToast("Notifications turned on for your travel areas.");
-    } catch {
-      pushToast("Notifications require a running Wayfare server on localhost or HTTPS.");
-    }
   };
 
   const handleSyncPacks = async (): Promise<void> => {
@@ -1646,17 +1576,6 @@ export function App() {
     }
   }, [currentDeviceId, liveQuestion]);
 
-  const firstPendingPrompt: PendingSurveyItem | SurveyPromptTarget | null =
-    pendingSurveys[0] ??
-    (communityQuestions[0]
-      ? {
-          id: communityQuestions[0].question_id,
-          targetKind: "question",
-          origin_label: communityQuestions[0].origin_label,
-          destination_label: communityQuestions[0].destination_label,
-        }
-      : null);
-
   return (
     <div
       className={[
@@ -1816,7 +1735,7 @@ export function App() {
                     color: "var(--accent-amber)",
                   }}
                 >
-                  Can you help a rider nearby?
+                  Do you know this fare?
                 </div>
                 <div
                   style={{
@@ -1907,7 +1826,8 @@ export function App() {
         preferences={preferences}
         queuedMutationCount={queuedCount}
         onUpdatePreferences={handleUpdatePreferences}
-        onEnablePush={handleEnablePush}
+        onTogglePush={handleTogglePush}
+        isPushBusy={isPushBusy}
         onSyncPacks={handleSyncPacks}
         onSimulateMotion={() => triggerSimulatedMotion(true)}
       />

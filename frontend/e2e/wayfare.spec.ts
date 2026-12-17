@@ -57,7 +57,7 @@ test.describe("Wayfare simplified spatial PWA flows", () => {
         });
         return;
       }
-      await route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+      await route.fulfill({ status: 200, json: { has_push_subscription: false } });
     });
     await page.route("**/api/v1/packs", async (route) => {
       await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });

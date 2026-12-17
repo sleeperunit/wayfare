@@ -284,25 +284,38 @@ export class WebDeviceBridge implements DeviceBridge {
     }
   }
 
+  async requestWebPushPermission(): Promise<NotificationPermission | null> {
+    if (!supportsWebPush()) return null;
+    return Notification.permission === "default"
+      ? Notification.requestPermission()
+      : Notification.permission;
+  }
+
+  async getWebPushSubscription(): Promise<PushSubscriptionJSON | null> {
+    if (!supportsWebPush() || Notification.permission !== "granted") return null;
+    const manager = await getPushManager();
+    const subscription = await manager?.getSubscription();
+    return subscription?.toJSON() ?? null;
+  }
+
   async subscribeWebPush(vapidPublicKey: string): Promise<PushSubscriptionJSON | null> {
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-      return null;
-    }
-    const permission = await Notification.requestPermission();
-    if (permission !== "granted") {
-      return null;
-    }
-    const registration = await navigator.serviceWorker.ready;
-    const existing = await registration.pushManager.getSubscription();
-    if (existing) {
-      return existing.toJSON();
-    }
-    const applicationServerKey = decodeBase64UrlToBytes(vapidPublicKey);
-    const created = await registration.pushManager.subscribe({
+    if (!supportsWebPush() || Notification.permission !== "granted") return null;
+    const manager = await getPushManager();
+    if (!manager) return null;
+    const existing = await manager.getSubscription();
+    if (existing) return existing.toJSON();
+
+    const created = await manager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: applicationServerKey.buffer as ArrayBuffer,
+      applicationServerKey: decodeBase64UrlToBytes(vapidPublicKey).buffer as ArrayBuffer,
     });
     return created.toJSON();
+  }
+
+  async unsubscribeWebPush(): Promise<boolean> {
+    const manager = await getPushManager();
+    const subscription = await manager?.getSubscription();
+    return subscription ? subscription.unsubscribe() : true;
   }
 }
 
@@ -314,6 +327,21 @@ export function triggerSimulatedMotion(isTransitLikely: boolean): void {
     source: "geolocation",
   };
   window.dispatchEvent(new CustomEvent("wayfare:simulate-motion", { detail: signal }));
+}
+
+function supportsWebPush(): boolean {
+  return (
+    Boolean(navigator.serviceWorker) &&
+    typeof PushManager !== "undefined" &&
+    typeof Notification !== "undefined" &&
+    typeof Notification.requestPermission === "function"
+  );
+}
+
+async function getPushManager(): Promise<PushManager | undefined> {
+  // `ready` never settles if no worker is registered (including the development build).
+  const registration = await navigator.serviceWorker?.getRegistration();
+  return registration?.pushManager;
 }
 
 function computeVariance(samples: readonly number[]): number {

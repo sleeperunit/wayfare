@@ -112,6 +112,7 @@ export const NATIONWIDE_COMMUTE_ZONES: readonly { slug: string; label: string }[
   { slug: "abuja-utako-berger", label: "Abuja (Berger / Utako)" },
   { slug: "abuja-nyanya-mararaba", label: "Abuja (Nyanya / Kubwa)" },
   { slug: "rumuokoro", label: "Port Harcourt (Rumuokoro)" },
+  { slug: "choba-uniport", label: "Port Harcourt (Choba / UniPort)" },
   { slug: "waterlines", label: "Port Harcourt (Waterlines)" },
   { slug: "kano-sabon-gari", label: "Kano" },
   { slug: "ibadan-iwo-road", label: "Ibadan" },

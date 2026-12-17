@@ -26,9 +26,8 @@ interface OfflineAppSchema extends DBSchema {
 }
 
 const APP_DB_NAME = "wayfare-offline-db";
-const DEFAULT_PREFERENCES: UserPreferences = {
-  activePackIds: ["ng-rivers-ph", "ng-abia-umuahia", "ng-rivers-abia-corridor"],
-  commuteZoneSlugs: ["rumuokoro", "choba-uniport", "isi-gate"],
+export const DEFAULT_PREFERENCES: UserPreferences = {
+  commuteZoneSlugs: [],
   weeklySurveyCap: 2,
   quietHoursStart: "21:30",
   quietHoursEnd: "06:30",

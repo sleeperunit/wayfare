@@ -165,7 +165,7 @@ export async function syncDevicePresence(
   preferences: UserPreferences,
   recentH3Cells?: readonly string[],
   pushSubscription?: PushSubscriptionJSON | null,
-): Promise<void> {
+): Promise<boolean> {
   const bodyObj: Record<string, unknown> = {
     commute_zone_slugs: [...preferences.commuteZoneSlugs],
     quiet_hours_start: preferences.quietHoursStart,
@@ -176,7 +176,9 @@ export async function syncDevicePresence(
   if (recentH3Cells && recentH3Cells.length > 0) {
     bodyObj.recent_h3_cells = [...recentH3Cells];
   }
-  if (pushSubscription?.endpoint && pushSubscription.keys?.p256dh && pushSubscription.keys?.auth) {
+  if (pushSubscription === null) {
+    bodyObj.clear_push_subscription = true;
+  } else if (pushSubscription?.endpoint && pushSubscription.keys?.p256dh && pushSubscription.keys?.auth) {
     bodyObj.push_subscription = {
       endpoint: pushSubscription.endpoint,
       keys: {
@@ -189,6 +191,11 @@ export async function syncDevicePresence(
   if (!response.ok) {
     throw new Error(`Presence sync failed (${response.status})`);
   }
+  const presence = (await response.json()) as { has_push_subscription?: unknown };
+  if (typeof presence.has_push_subscription !== "boolean") {
+    throw new Error("The server did not confirm the notification status.");
+  }
+  return presence.has_push_subscription;
 }
 
 export async function submitTripOrQueueOffline(
@@ -289,13 +296,15 @@ export async function fetchMyLatestQuestion(): Promise<LiveQuestionState | null>
 
 export async function fetchOpenCommunityQuestions(): Promise<LiveQuestionState[]> {
   try {
-    const identity = await getOrCreateAnonymousIdentity();
-    const query = identity.deviceId ? `?exclude_device_id=${encodeURIComponent(identity.deviceId)}` : "";
+    const identity = await ensureRegisteredIdentity();
+    if (!identity.deviceId) return [];
+    const query = `?exclude_device_id=${encodeURIComponent(identity.deviceId)}`;
     const response = await fetchWithTimeout(`/api/v1/questions${query}`);
     if (!response.ok) {
       return [];
     }
-    return (await response.json()) as LiveQuestionState[];
+    const questions: unknown = await response.json();
+    return Array.isArray(questions) ? questions.filter(isValidLiveQuestionPayload) : [];
   } catch {
     return [];
   }
@@ -333,7 +342,8 @@ export async function fetchPendingSurveys(): Promise<PendingSurveyItem[]> {
   if (!response.ok) {
     return [];
   }
-  return (await response.json()) as PendingSurveyItem[];
+  const surveys: unknown = await response.json();
+  return Array.isArray(surveys) ? surveys.filter((survey) => typeof survey?.dispatch_id === "string") : [];
 }
 
 export async function submitSurveyAnswerOrQueue(
