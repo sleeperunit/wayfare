@@ -608,8 +608,7 @@ export function AskTfareView({
         ) : (
           itineraries.map((option, optionIndex) => {
             const isSelected = selectedItineraryIndex === optionIndex;
-            const isDirectSingleLeg = option.legs.length === 1;
-            const singleLeg = isDirectSingleLeg ? option.legs[0]! : null;
+            const singleLeg = option.legs.length === 1 ? option.legs[0] : null;
 
             return (
               <article
@@ -621,7 +620,7 @@ export function AskTfareView({
                 <div className="itinerary-top">
                   <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                     <span className={getStrategyTagClass(option.strategyLabel)}>
-                      {isDirectSingleLeg && optionIndex === 0 ? "Direct" : option.strategyLabel}
+                      {option.strategyLabel}
                     </span>
                     <span className="field-hint tabular-nums">
                       ~{formatDurationMinutes(option.totalMinutes)}

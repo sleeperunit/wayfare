@@ -1552,9 +1552,11 @@ export function App() {
   const compactFareBadge = activeItinerary
     ? activeItinerary.totalFareMax <= 0
       ? "No fare set"
-      : activeItinerary.totalFareMin === activeItinerary.totalFareMax
-        ? `${activeCurrencySymbol}${activeItinerary.totalFareMin}`
-        : `${activeCurrencySymbol}${activeItinerary.totalFareMin}–${activeCurrencySymbol}${activeItinerary.totalFareMax}`
+      : activeItinerary.hasUnpricedLegs
+        ? `${activeCurrencySymbol}${activeItinerary.totalFareMin}+`
+        : activeItinerary.totalFareMin === activeItinerary.totalFareMax
+          ? `${activeCurrencySymbol}${activeItinerary.totalFareMin}`
+          : `${activeCurrencySymbol}${activeItinerary.totalFareMin}–${activeCurrencySymbol}${activeItinerary.totalFareMax}`
     : null;
 
   const isOwnLiveQuestion = useMemo(() => {

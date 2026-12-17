@@ -1,26 +1,15 @@
-import type {
-  CompiledCityPack,
-  CorridorItem,
-  ItineraryResult,
-  RouteLegOption,
-  StopZoneItem,
-} from "../types";
+import type { CompiledCityPack, ItineraryResult, RouteLegOption, StopZoneItem } from "../types";
+import {
+  type Adjacency,
+  buildAdjacency,
+  collectStopsAndScopedCorridors,
+  type GraphEdge,
+  haversineDistanceMeters,
+  polylineDistanceMeters,
+  WALK_METERS_PER_MINUTE,
+} from "./offline_graph";
 
-interface InternalGraphEdge {
-  readonly legKind: "transit" | "walk_transfer";
-  readonly originSlug: string;
-  readonly destinationSlug: string;
-  readonly corridorSlug: string | null;
-  readonly calloutLabel: string;
-  readonly vehicleModes: readonly string[];
-  readonly fareMin: number;
-  readonly fareMax: number;
-  readonly estimatedMinutes: number;
-  readonly distanceMeters: number;
-  readonly boardingHint: string;
-  readonly coordinates: readonly (readonly [number, number])[];
-  readonly isCommunityTraced: boolean;
-}
+export { haversineDistanceMeters, polylineDistanceMeters };
 
 export interface CustomEndpointPin {
   readonly label: string;
@@ -35,83 +24,43 @@ export interface CustomEndpointsInput {
   readonly directRoadCoordinates?: readonly (readonly [number, number])[];
 }
 
-const EARTH_RADIUS_METERS = 6_371_000;
-const MAX_WALK_TRANSFER_METERS = 450;
-const INTERMEDIATE_STOP_SNAP_METERS = 165;
-
-export function haversineDistanceMeters(
-  originLat: number,
-  originLon: number,
-  targetLat: number,
-  targetLon: number,
-): number {
-  const toRad = (deg: number): number => (deg * Math.PI) / 180;
-  const phiOrigin = toRad(originLat);
-  const phiTarget = toRad(targetLat);
-  const deltaPhi = toRad(targetLat - originLat);
-  const deltaLambda = toRad(targetLon - originLon);
-  const halfChord =
-    Math.sin(deltaPhi / 2) ** 2 +
-    Math.cos(phiOrigin) * Math.cos(phiTarget) * Math.sin(deltaLambda / 2) ** 2;
-  return 2 * EARTH_RADIUS_METERS * Math.atan2(Math.sqrt(halfChord), Math.sqrt(1 - halfChord));
+interface RouteEndpoint {
+  readonly hub: StopZoneItem;
+  readonly slugs: readonly string[];
+  readonly name: string;
+  readonly pin: CustomEndpointPin | null;
 }
 
-export function polylineDistanceMeters(
-  coordinates: readonly (readonly [number, number])[],
-): number {
-  let total = 0;
-  for (let idx = 1; idx < coordinates.length; idx += 1) {
-    const prev = coordinates[idx - 1];
-    const curr = coordinates[idx];
-    if (prev && curr) {
-      total += haversineDistanceMeters(prev[1], prev[0], curr[1], curr[0]);
-    }
-  }
-  return total;
+interface QueueNode {
+  readonly cost: number;
+  readonly slug: string;
+  readonly path: GraphEdge[];
 }
 
-function normalizePlaceText(rawText: string): string {
-  return rawText.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-}
+type RoadCoordinates = RouteLegOption["coordinates"];
+type PathCost = (edge: GraphEdge, isTransfer: boolean) => number;
+type StrategyLabel = "Direct" | "Connecting route" | "Estimated route";
 
-function scoreSingleStopCandidate(
-  candidate: string,
-  normalized: string,
-  queryTokens: readonly string[],
-): number {
-  if (!candidate) {
-    return 0;
-  }
-  if (candidate === normalized) {
-    return 100;
-  }
-  const paddedCandidate = ` ${candidate} `;
-  const paddedQuery = ` ${normalized} `;
-  if (paddedCandidate.startsWith(paddedQuery)) {
-    return 90;
-  }
-  if (paddedCandidate.includes(paddedQuery)) {
-    return 78;
-  }
-  const hasTrailingDigitContinuation =
-    /[0-9]$/.test(normalized) && /^[0-9]/.test(candidate.slice(normalized.length));
-  if (normalized.length >= 3 && candidate.startsWith(normalized) && !hasTrailingDigitContinuation) {
-    return 70;
-  }
-  if (normalized.length >= 4 && candidate.includes(normalized)) {
-    return 52;
-  }
-  if (
-    queryTokens.length >= 2 &&
-    queryTokens.every(
-      (token) =>
-        paddedCandidate.includes(` ${token} `) || (token.length >= 4 && candidate.includes(token)),
-    )
-  ) {
-    return 45;
-  }
-  return 0;
-}
+const ROUTE_MATCH_LIMIT = 3;
+const METERS_PER_KM = 1_000;
+const TRACE_COST_FACTOR = 0.55;
+const DISTANCE_COST_PER_KM = 0.45;
+const TRANSFER_COST = 5;
+const STITCH_DISTANCE_COST_PER_KM = 0.5;
+const STITCH_TRANSFER_COST = 4;
+const MIN_PIN_DISTANCE_METERS = 60;
+const MAX_PIN_WALK_METERS = 700;
+const MIN_PIN_WALK_MINUTES = 2;
+const MAX_HUB_DETOUR_RATIO = 1.45;
+const PIN_SLUG_LENGTH = 36;
+const LOCAL_TRANSIT_KM = 8;
+const INTERCITY_TRANSIT_KM = 35;
+const SHORT_TRIP_KM = 18;
+const SHORT_TRIP_MINUTES_PER_KM = 2.2;
+const LONG_TRIP_MINUTES_PER_KM = 1.05;
+const LONG_TRIP_BASE_MINUTES = 12;
+const MIN_TRANSIT_MINUTES = 5;
+const MAX_TRANSIT_MINUTES = 960;
 
 export function resolveStopMatches(
   stops: readonly StopZoneItem[],
@@ -153,66 +102,23 @@ export function resolveStopMatches(
     .map((entry) => entry.stop);
 }
 
-interface ScopedCorridor {
-  readonly corridor: CorridorItem;
-  readonly packStopSlugs: ReadonlySet<string>;
-}
-
-function collectStopsAndScopedCorridors(packs: readonly CompiledCityPack[]): {
-  readonly stopBySlug: Map<string, StopZoneItem>;
-  readonly scopedCorridors: ScopedCorridor[];
-} {
-  const stopBySlug = new Map<string, StopZoneItem>();
-  const scopedCorridors: ScopedCorridor[] = [];
-  for (const pack of packs) {
-    const packSlugs = new Set<string>();
-    for (const stop of pack.stops) {
-      packSlugs.add(stop.slug);
-      const existing = stopBySlug.get(stop.slug);
-      if (!existing) {
-        stopBySlug.set(stop.slug, stop);
-      } else {
-        const mergedAliases = Array.from(new Set([...existing.aliases, ...stop.aliases]));
-        stopBySlug.set(stop.slug, { ...existing, aliases: mergedAliases });
-      }
-    }
-    for (const corridor of pack.corridors) {
-      scopedCorridors.push({ corridor, packStopSlugs: packSlugs });
-    }
-  }
-  return { stopBySlug, scopedCorridors };
-}
-
 export function stitchRoadCoordinatesBetweenStops(
   packs: readonly CompiledCityPack[],
   originSlug: string,
   destinationSlug: string,
 ): (readonly [number, number])[] {
-  if (!originSlug || !destinationSlug || originSlug === destinationSlug) {
-    return [];
-  }
+  if (!originSlug || !destinationSlug || originSlug === destinationSlug) return [];
   const { stopBySlug, scopedCorridors } = collectStopsAndScopedCorridors(packs);
-  const adjacency = buildAdjacency(stopBySlug, scopedCorridors);
-  const pathEdges = runDijkstra(
+  const path = runDijkstra(
     [originSlug],
     new Set([destinationSlug]),
-    adjacency,
+    buildAdjacency(stopBySlug, scopedCorridors),
     (edge, isTransfer) =>
-      edge.estimatedMinutes + (edge.distanceMeters / 1000) * 0.5 + (isTransfer ? 4 : 0),
+      edge.leg.estimatedMinutes +
+      (edge.distanceMeters / METERS_PER_KM) * STITCH_DISTANCE_COST_PER_KM +
+      (isTransfer ? STITCH_TRANSFER_COST : 0),
   );
-  const stitched: (readonly [number, number])[] = [];
-  for (const edge of pathEdges) {
-    for (let idx = 0; idx < edge.coordinates.length; idx += 1) {
-      const pair = edge.coordinates[idx];
-      if (!pair) continue;
-      const last = stitched[stitched.length - 1];
-      if (last && last[0] === pair[0] && last[1] === pair[1]) {
-        continue;
-      }
-      stitched.push(pair);
-    }
-  }
-  return stitched;
+  return stitchEdgeCoordinates(path);
 }
 
 export function findOfflineItineraries(
@@ -222,664 +128,248 @@ export function findOfflineItineraries(
   customEndpoints?: CustomEndpointsInput,
 ): ItineraryResult[] {
   const { stopBySlug, scopedCorridors } = collectStopsAndScopedCorridors(packs);
-  const uniqueStops = Array.from(stopBySlug.values());
-  const exactOriginStop = uniqueStops.find(
-    (stop) => normalizePlaceText(stop.name) === normalizePlaceText(originQuery),
+  const stops = Array.from(stopBySlug.values());
+  const origin = resolveEndpoint(stops, originQuery, customEndpoints?.originPin);
+  const destination = resolveEndpoint(stops, destinationQuery, customEndpoints?.destinationPin);
+  if (!origin || !destination) return [];
+
+  const findHubPath = (): GraphEdge[] => {
+    const destinationSlugs = new Set(destination.slugs);
+    if (destinationSlugs.has(origin.hub.slug)) return [];
+    const adjacency = buildAdjacency(stopBySlug, scopedCorridors);
+    const direct = findDirectPriorityEdge(origin.slugs, destinationSlugs, adjacency);
+    return direct ? [direct] : runDijkstra(origin.slugs, destinationSlugs, adjacency, routeCost);
+  };
+
+  if (origin.pin || destination.pin) {
+    const road = customEndpoints?.directRoadCoordinates;
+    const leg = estimatePinLeg(origin, destination, road, findHubPath);
+    return leg ? [buildItineraryResult("Estimated route", [leg])] : [];
+  }
+
+  const path = findHubPath();
+  if (path.length === 0) return [];
+  return [buildItineraryResult(pathLabel(path), path.map((edge) => edge.leg))];
+}
+
+function pathLabel(path: readonly GraphEdge[]): StrategyLabel {
+  if (path.length > 1) return "Connecting route";
+  return path[0]!.source === "inferred" ? "Estimated route" : "Direct";
+}
+
+function normalizePlaceText(rawText: string): string {
+  return rawText.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function scoreSingleStopCandidate(
+  candidate: string,
+  normalized: string,
+  queryTokens: readonly string[],
+): number {
+  if (!candidate) return 0;
+  if (candidate === normalized) return 100;
+  const paddedCandidate = ` ${candidate} `;
+  const paddedQuery = ` ${normalized} `;
+  if (paddedCandidate.startsWith(paddedQuery)) return 90;
+  if (paddedCandidate.includes(paddedQuery)) return 78;
+  const partialScore = scorePartialMatch(candidate, normalized);
+  if (partialScore > 0 || queryTokens.length < 2) return partialScore;
+  const matchesTokens = queryTokens.every(
+    (token) =>
+      paddedCandidate.includes(` ${token} `) || (token.length >= 4 && candidate.includes(token)),
   );
-  const exactDestStop = uniqueStops.find(
-    (stop) => normalizePlaceText(stop.name) === normalizePlaceText(destinationQuery),
-  );
-  const originPin =
-    !exactOriginStop &&
-    customEndpoints?.originPin &&
-    normalizePlaceText(customEndpoints.originPin.label) === normalizePlaceText(originQuery)
-      ? customEndpoints.originPin
-      : null;
-  const destPin =
-    !exactDestStop &&
-    customEndpoints?.destinationPin &&
-    normalizePlaceText(customEndpoints.destinationPin.label) ===
-      normalizePlaceText(destinationQuery)
-      ? customEndpoints.destinationPin
-      : null;
+  return matchesTokens ? 45 : 0;
+}
 
-  const origins = originPin
-    ? [stopBySlug.get(originPin.nearestStopSlug)].filter(
-        (item): item is StopZoneItem => Boolean(item),
-      )
-    : resolveStopMatches(uniqueStops, originQuery, 3);
-  const destinations = destPin
-    ? [stopBySlug.get(destPin.nearestStopSlug)].filter(
-        (item): item is StopZoneItem => Boolean(item),
-      )
-    : resolveStopMatches(uniqueStops, destinationQuery, 3);
-  if (origins.length === 0 || destinations.length === 0) {
-    return [];
+function scorePartialMatch(candidate: string, normalized: string): number {
+  const hasTrailingDigitContinuation =
+    /[0-9]$/.test(normalized) && /^[0-9]/.test(candidate.slice(normalized.length));
+  if (normalized.length >= 3 && candidate.startsWith(normalized) && !hasTrailingDigitContinuation) {
+    return 70;
   }
-  const destinationSlugs = new Set(destinations.map((stop) => stop.slug));
-  if (origins[0] && destinationSlugs.has(origins[0].slug)) {
-    if (originPin || destPin) {
-      const localDirect = buildCustomDirectItinerary(
-        origins[0],
-        destinations[0] ?? origins[0],
-        originPin,
-        destPin,
-        originQuery,
-        destinationQuery,
-        customEndpoints?.directRoadCoordinates,
-      );
-      return localDirect ? [localDirect] : [];
-    }
-    return [];
+  return normalized.length >= 4 && candidate.includes(normalized) ? 52 : 0;
+}
+
+function resolveEndpoint(
+  stops: readonly StopZoneItem[],
+  query: string,
+  pin?: CustomEndpointPin | null,
+): RouteEndpoint | undefined {
+  const normalized = normalizePlaceText(query);
+  if (
+    pin &&
+    normalizePlaceText(pin.label) === normalized &&
+    !stops.some((stop) => normalizePlaceText(stop.name) === normalized)
+  ) {
+    const hub = stops.find((stop) => stop.slug === pin.nearestStopSlug);
+    return hub && { hub, slugs: [hub.slug], name: pin.label, pin };
   }
-  const adjacency = buildAdjacency(stopBySlug, scopedCorridors);
-  const strategies: {
-    label: string;
-    costFn: (edge: InternalGraphEdge, isTransfer: boolean) => number;
-  }[] = [
-    {
-      label: "Fastest",
-      costFn: (edge, isTransfer) =>
-        (edge.estimatedMinutes + (edge.distanceMeters / 1000) * 0.45) *
-          (edge.isCommunityTraced ? 0.55 : 1) +
-        (isTransfer ? 5 : 0),
-    },
-    {
-      label: "Cheapest",
-      costFn: (edge, isTransfer) =>
-        (edge.fareMax > 0 || edge.legKind !== "transit"
-          ? (edge.fareMin + edge.fareMax) * 0.5
-          : 150 + (edge.distanceMeters / 1000) * 35) +
-        edge.estimatedMinutes * (edge.isCommunityTraced ? 0.7 : 1.2) +
-        (edge.distanceMeters / 1000) * (edge.isCommunityTraced ? 0.2 : 0.4) +
-        (isTransfer ? 35 : 0),
-    },
-    {
-      label: "Fewest Changes",
-      costFn: (edge, isTransfer) =>
-        (isTransfer ? 45 : 0) +
-        (edge.estimatedMinutes + (edge.distanceMeters / 1000) * 0.8) *
-          (edge.isCommunityTraced ? 0.55 : 1),
-    },
-  ];
-
-  const candidatePaths: { label: string; edges: InternalGraphEdge[] }[] = [];
-  const seenSignatures = new Set<string>();
-  const originSlugs = origins.map((stop) => stop.slug);
-
-  // Prioritize a direct community-traced or commuter-priced corridor matching origin -> destination first.
-  const directPriorityEdge = findDirectPriorityEdge(originSlugs, destinationSlugs, adjacency);
-  if (directPriorityEdge) {
-    const sig = `${directPriorityEdge.originSlug}->${directPriorityEdge.destinationSlug}`;
-    seenSignatures.add(sig);
-    candidatePaths.push({ label: "Direct", edges: [directPriorityEdge] });
-  }
-
-  for (const strategy of strategies) {
-    const pathEdges = runDijkstra(originSlugs, destinationSlugs, adjacency, strategy.costFn);
-    if (pathEdges.length === 0) {
-      continue;
-    }
-    const signature = pathEdges
-      .map((edge) => `${edge.originSlug}->${edge.destinationSlug}`)
-      .join("|");
-    if (seenSignatures.has(signature)) {
-      continue;
-    }
-    seenSignatures.add(signature);
-    candidatePaths.push({ label: strategy.label, edges: pathEdges });
-  }
-
-  if (originPin || destPin) {
-    const primaryHubEdges = candidatePaths[0]?.edges ?? [];
-    const customDirect = buildCustomDirectItinerary(
-      origins[0]!,
-      destinations[0]!,
-      originPin,
-      destPin,
-      originQuery,
-      destinationQuery,
-      customEndpoints?.directRoadCoordinates,
-      primaryHubEdges,
-    );
-    return customDirect ? [customDirect] : [];
-  }
-
-  if (candidatePaths.length === 0) {
-    return [];
-  }
-
-  const primaryCandidate = candidatePaths[0]!;
-  return [collapseEdgesToDirectItinerary(primaryCandidate.edges, stopBySlug)];
+  const matches = resolveStopMatches(stops, query, ROUTE_MATCH_LIMIT);
+  const hub = matches[0];
+  return hub && { hub, slugs: matches.map((stop) => stop.slug), name: hub.name || query, pin: null };
 }
 
 function findDirectPriorityEdge(
   originSlugs: readonly string[],
-  destinationSlugs: Set<string>,
-  adjacency: Map<string, InternalGraphEdge[]>,
-): InternalGraphEdge | null {
-  let fallbackPriced: InternalGraphEdge | null = null;
-  for (const origSlug of originSlugs) {
-    for (const edge of adjacency.get(origSlug) ?? []) {
-      if (edge.legKind !== "transit" || !destinationSlugs.has(edge.destinationSlug)) {
-        continue;
-      }
-      if (edge.isCommunityTraced) {
-        return edge;
-      }
-      if (!fallbackPriced && (edge.fareMax > 0 || edge.calloutLabel.trim().length > 0)) {
-        fallbackPriced = edge;
-      }
+  destinationSlugs: ReadonlySet<string>,
+  adjacency: Adjacency,
+): GraphEdge | null {
+  const isDirectTransit = (leg: RouteLegOption): boolean =>
+    leg.legKind === "transit" && destinationSlugs.has(leg.destinationSlug);
+  let fallback: GraphEdge | null = null;
+  for (const originSlug of originSlugs) {
+    for (const edge of adjacency.get(originSlug) ?? []) {
+      if (!isDirectTransit(edge.leg)) continue;
+      if (edge.source === "community_traced") return edge;
+      if (hasCommuterDetails(edge.leg)) fallback ??= edge;
     }
   }
-  return fallbackPriced;
+  return fallback;
 }
 
-function stitchEdgeCoordinates(
-  edges: readonly InternalGraphEdge[],
-): (readonly [number, number])[] {
-  const stitched: (readonly [number, number])[] = [];
-  for (const edge of edges) {
-    for (const pair of edge.coordinates) {
-      const last = stitched[stitched.length - 1];
-      if (last && last[0] === pair[0] && last[1] === pair[1]) {
-        continue;
+function hasCommuterDetails(leg: RouteLegOption): boolean {
+  return leg.fareMax > 0 || leg.calloutLabel.trim().length > 0;
+}
+
+function routeCost(edge: GraphEdge, isTransfer: boolean): number {
+  const distanceCost = (edge.distanceMeters / METERS_PER_KM) * DISTANCE_COST_PER_KM;
+  const priority = edge.source === "community_traced" ? TRACE_COST_FACTOR : 1;
+  return (edge.leg.estimatedMinutes + distanceCost) * priority + (isTransfer ? TRANSFER_COST : 0);
+}
+
+function runDijkstra(
+  originSlugs: readonly string[],
+  destinationSlugs: ReadonlySet<string>,
+  adjacency: Adjacency,
+  costFn: PathCost,
+): GraphEdge[] {
+  const frontier: QueueNode[] = originSlugs.map((slug) => ({ cost: 0, slug, path: [] }));
+  const bestCost = new Map(originSlugs.map((slug) => [slug, 0]));
+  const expand = (current: QueueNode): void => {
+    for (const edge of adjacency.get(current.slug) ?? []) {
+      const isTransfer = current.path.length > 0 && edge.leg.legKind === "transit";
+      const nextCost = current.cost + costFn(edge, isTransfer);
+      const slug = edge.leg.destinationSlug;
+      if (nextCost < (bestCost.get(slug) ?? Number.POSITIVE_INFINITY)) {
+        bestCost.set(slug, nextCost);
+        frontier.push({ cost: nextCost, slug, path: [...current.path, edge] });
       }
+    }
+  };
+  while (frontier.length > 0) {
+    frontier.sort((left, right) => left.cost - right.cost);
+    const current = frontier.shift()!;
+    if (destinationSlugs.has(current.slug) && current.path.length > 0) return current.path;
+    if (current.cost > bestCost.get(current.slug)!) continue;
+    expand(current);
+  }
+  return [];
+}
+
+function stitchEdgeCoordinates(edges: readonly GraphEdge[]): (readonly [number, number])[] {
+  const stitched: (readonly [number, number])[] = [];
+  for (const { leg } of edges) {
+    for (const pair of leg.coordinates) {
+      const last = stitched.at(-1);
+      if (last && last[0] === pair[0] && last[1] === pair[1]) continue;
       stitched.push(pair);
     }
   }
   return stitched;
 }
 
-function collapseEdgesToDirectItinerary(
-  edges: readonly InternalGraphEdge[],
-  stopBySlug: Map<string, StopZoneItem>,
-): ItineraryResult {
-  if (edges.length === 1) {
-    return buildItineraryResult("Direct", edges, stopBySlug);
-  }
-  const firstEdge = edges[0]!;
-  const lastEdge = edges[edges.length - 1]!;
-  const originStop = stopBySlug.get(firstEdge.originSlug);
-  const destStop = stopBySlug.get(lastEdge.destinationSlug);
-  const transitEdges = edges.filter((edge) => edge.legKind === "transit");
-  const allPriced = transitEdges.length > 0 && transitEdges.every((edge) => edge.fareMax > 0);
-  const totalFareMin = allPriced ? transitEdges.reduce((sum, edge) => sum + edge.fareMin, 0) : 0;
-  const totalFareMax = allPriced ? transitEdges.reduce((sum, edge) => sum + edge.fareMax, 0) : 0;
-  const totalMinutes = edges.reduce((sum, edge) => sum + edge.estimatedMinutes, 0);
-  const mergedModes = Array.from(
-    new Set(transitEdges.flatMap((edge) => edge.vehicleModes)),
-  ).slice(0, 3);
-  const stitchedCoords = stitchEdgeCoordinates(edges);
-
-  const directLeg: RouteLegOption = {
-    legKind: "transit",
-    originName: originStop?.name ?? firstEdge.originSlug,
-    destinationName: destStop?.name ?? lastEdge.destinationSlug,
-    originSlug: firstEdge.originSlug,
-    destinationSlug: lastEdge.destinationSlug,
-    corridorSlug: null,
-    calloutLabel: "",
-    vehicleModes: mergedModes.length > 0 ? mergedModes : ["bus"],
-    fareMin: totalFareMin,
-    fareMax: totalFareMax,
-    estimatedMinutes: totalMinutes,
-    boardingHint: originStop?.boarding_hint ?? firstEdge.boardingHint,
-    coordinates: stitchedCoords,
-  };
-
-  return {
-    strategyLabel: "Direct",
-    totalFareMin,
-    totalFareMax,
-    totalMinutes,
-    transferCount: 0,
-    legs: [directLeg],
-    hasUnpricedLegs: !allPriced,
-  };
-}
-
-function buildCustomDirectItinerary(
-  originHub: StopZoneItem,
-  destHub: StopZoneItem,
-  originPin: CustomEndpointPin | null,
-  destPin: CustomEndpointPin | null,
-  originQuery: string,
-  destinationQuery: string,
-  directRoadCoordinates?: readonly (readonly [number, number])[],
-  hubEdges?: readonly InternalGraphEdge[],
-): ItineraryResult | null {
-  const startLat = originPin?.latitude ?? originHub.latitude;
-  const startLon = originPin?.longitude ?? originHub.longitude;
-  const endLat = destPin?.latitude ?? destHub.latitude;
-  const endLon = destPin?.longitude ?? destHub.longitude;
-  const crowMeters = haversineDistanceMeters(startLat, startLon, endLat, endLon);
-  if (crowMeters < 60) {
-    return null;
-  }
-  const startName = originPin?.label ?? (originHub.name || originQuery);
-  const endName = destPin?.label ?? (destHub.name || destinationQuery);
-  const startSlug = originPin
-    ? `pin-orig-${normalizePlaceText(originPin.label).replace(/\s+/g, "-").slice(0, 36) || "start"}`
-    : originHub.slug;
-  const endSlug = destPin
-    ? `pin-dest-${normalizePlaceText(destPin.label).replace(/\s+/g, "-").slice(0, 36) || "end"}`
-    : destHub.slug;
-
-  let coordinates: readonly (readonly [number, number])[] = [
-    [startLon, startLat],
-    [endLon, endLat],
-  ];
-  if (directRoadCoordinates && directRoadCoordinates.length >= 2) {
-    coordinates = directRoadCoordinates;
-  } else if (hubEdges && hubEdges.length > 0) {
-    const viaHubCoords: (readonly [number, number])[] = [
-      [startLon, startLat],
-      ...stitchEdgeCoordinates(hubEdges),
-      [endLon, endLat],
-    ];
-    if (polylineDistanceMeters(viaHubCoords) <= crowMeters * 1.45) {
-      coordinates = viaHubCoords;
-    }
-  }
-
-  if (crowMeters <= 700) {
-    const walkMins = Math.max(2, Math.round(crowMeters / 75));
-    const walkLeg: RouteLegOption = {
-      legKind: "walk_transfer",
-      originName: startName,
-      destinationName: endName,
-      originSlug: startSlug,
-      destinationSlug: endSlug,
-      corridorSlug: null,
-      calloutLabel: "",
-      vehicleModes: ["walk"],
-      fareMin: 0,
-      fareMax: 0,
-      estimatedMinutes: walkMins,
-      boardingHint: `Walk (${Math.round(crowMeters)} m) to ${endName}`,
-      coordinates,
-    };
-    return {
-      strategyLabel: "Direct",
-      totalFareMin: 0,
-      totalFareMax: 0,
-      totalMinutes: walkMins,
-      transferCount: 0,
-      legs: [walkLeg],
-      hasUnpricedLegs: false,
-    };
-  }
-
-  const distKm = Math.max(0.5, polylineDistanceMeters(coordinates) / 1000);
-  const estMinutes = Math.max(
-    5,
-    Math.min(960, Math.round(distKm <= 18 ? distKm * 2.2 : 12 + distKm * 1.05)),
+function estimatePinLeg(
+  origin: RouteEndpoint,
+  destination: RouteEndpoint,
+  directRoad: RoadCoordinates | undefined,
+  findHubPath: () => GraphEdge[],
+): RouteLegOption | null {
+  const start = origin.pin ?? origin.hub;
+  const end = destination.pin ?? destination.hub;
+  const crowMeters = haversineDistanceMeters(
+    start.latitude, start.longitude, end.latitude, end.longitude,
   );
-  const vehicleModes =
-    distKm > 35
-      ? ["bus", "intercity_sienna"]
-      : distKm > 8
-        ? ["bus", "minibus"]
-        : ["bus", "keke", "shared_cab"];
-  const boardingHint = originPin
-    ? `Board along main road at ${startName}`
-    : originHub.boarding_hint;
-  const transitLeg: RouteLegOption = {
-    legKind: "transit",
-    originName: startName,
-    destinationName: endName,
-    originSlug: startSlug,
-    destinationSlug: endSlug,
+  if (crowMeters < MIN_PIN_DISTANCE_METERS) return null;
+  const coordinates = directRoad && directRoad.length >= 2
+    ? directRoad
+    : estimatePinRoad(start, end, crowMeters, findHubPath());
+  const endpoints = {
+    originName: origin.name,
+    destinationName: destination.name,
+    originSlug: endpointSlug(origin, "orig"),
+    destinationSlug: endpointSlug(destination, "dest"),
     corridorSlug: null,
     calloutLabel: "",
-    vehicleModes,
     fareMin: 0,
     fareMax: 0,
-    estimatedMinutes: estMinutes,
-    boardingHint,
     coordinates,
   };
+  if (crowMeters <= MAX_PIN_WALK_METERS) {
+    return {
+      ...endpoints,
+      legKind: "walk_transfer",
+      vehicleModes: ["walk"],
+      estimatedMinutes: Math.max(
+        MIN_PIN_WALK_MINUTES,
+        Math.round(crowMeters / WALK_METERS_PER_MINUTE),
+      ),
+      boardingHint: `Walk (${Math.round(crowMeters)} m) to ${destination.name}`,
+    };
+  }
+  return { ...endpoints, ...estimateTransit(origin, coordinates) };
+}
+
+function estimatePinRoad(
+  start: CustomEndpointPin | StopZoneItem,
+  end: CustomEndpointPin | StopZoneItem,
+  crowMeters: number,
+  hubPath: readonly GraphEdge[],
+): RoadCoordinates {
+  const first = [start.longitude, start.latitude] as const;
+  const last = [end.longitude, end.latitude] as const;
+  if (hubPath.length > 0) {
+    const viaHubs = [first, ...stitchEdgeCoordinates(hubPath), last];
+    if (polylineDistanceMeters(viaHubs) <= crowMeters * MAX_HUB_DETOUR_RATIO) return viaHubs;
+  }
+  return [first, last];
+}
+
+function endpointSlug(endpoint: RouteEndpoint, role: "orig" | "dest"): string {
+  if (!endpoint.pin) return endpoint.hub.slug;
+  const slug = normalizePlaceText(endpoint.pin.label).replace(/\s+/g, "-").slice(0, PIN_SLUG_LENGTH);
+  return `pin-${role}-${slug || (role === "orig" ? "start" : "end")}`;
+}
+
+function estimateTransit(
+  origin: RouteEndpoint,
+  coordinates: RoadCoordinates,
+): Pick<RouteLegOption, "legKind" | "vehicleModes" | "estimatedMinutes" | "boardingHint"> {
+  const distanceKm = polylineDistanceMeters(coordinates) / METERS_PER_KM;
   return {
-    strategyLabel: "Direct",
-    totalFareMin: 0,
-    totalFareMax: 0,
-    totalMinutes: estMinutes,
-    transferCount: 0,
-    legs: [transitLeg],
-    hasUnpricedLegs: true,
+    legKind: "transit",
+    vehicleModes: estimatedModes(distanceKm),
+    estimatedMinutes: estimatedTransitMinutes(distanceKm),
+    boardingHint: origin.pin ? `Board along main road at ${origin.name}` : origin.hub.boarding_hint,
   };
 }
 
-function roundFareTo50(rawFare: number): number {
-  if (rawFare <= 0) {
-    return 0;
-  }
-  return Math.max(50, Math.round(rawFare / 50) * 50);
+function estimatedModes(distanceKm: number): string[] {
+  if (distanceKm > INTERCITY_TRANSIT_KM) return ["bus", "intercity_sienna"];
+  if (distanceKm > LOCAL_TRANSIT_KM) return ["bus", "minibus"];
+  return ["bus", "keke", "shared_cab"];
 }
 
-function cumulativePolylineMeters(
-  coordinates: readonly (readonly [number, number])[],
-): number[] {
-  const totals = [0];
-  for (let idx = 1; idx < coordinates.length; idx += 1) {
-    const prev = coordinates[idx - 1];
-    const curr = coordinates[idx];
-    const step = prev && curr ? haversineDistanceMeters(prev[1], prev[0], curr[1], curr[0]) : 0;
-    totals.push((totals[totals.length - 1] ?? 0) + step);
-  }
-  return totals;
-}
-
-function orderedStopsAlongCorridor(
-  corridor: CorridorItem,
-  stopBySlug: Map<string, StopZoneItem>,
-  packStopSlugs: ReadonlySet<string>,
-): { readonly slug: string; readonly vertexIdx: number }[] {
-  const originEntry = { slug: corridor.origin_slug, vertexIdx: 0 };
-  const lastVertexIdx = Math.max(1, corridor.coordinates.length - 1);
-  const destEntry = { slug: corridor.destination_slug, vertexIdx: lastVertexIdx };
-  if (corridor.coordinates.length < 3) {
-    return [originEntry, destEntry];
-  }
-  const midpoints: { slug: string; vertexIdx: number }[] = [];
-  for (const stop of stopBySlug.values()) {
-    if (
-      stop.slug === corridor.origin_slug ||
-      stop.slug === corridor.destination_slug ||
-      !packStopSlugs.has(stop.slug)
-    ) {
-      continue;
-    }
-    let bestIdx = -1;
-    let bestDist = INTERMEDIATE_STOP_SNAP_METERS;
-    for (let vIdx = 1; vIdx < corridor.coordinates.length - 1; vIdx += 1) {
-      const pair = corridor.coordinates[vIdx];
-      if (!pair) continue;
-      const dist = haversineDistanceMeters(stop.latitude, stop.longitude, pair[1], pair[0]);
-      if (dist <= bestDist) {
-        bestDist = dist;
-        bestIdx = vIdx;
-      }
-    }
-    if (bestIdx >= 1) {
-      midpoints.push({ slug: stop.slug, vertexIdx: bestIdx });
-    }
-  }
-  midpoints.sort((left, right) => left.vertexIdx - right.vertexIdx);
-  const seen = new Set<string>([corridor.origin_slug, corridor.destination_slug]);
-  const dedupedMid = midpoints.filter((item) => {
-    if (seen.has(item.slug)) return false;
-    seen.add(item.slug);
-    return true;
-  });
-  return [originEntry, ...dedupedMid, destEntry];
-}
-
-function buildAdjacency(
-  stopBySlug: Map<string, StopZoneItem>,
-  scopedCorridors: readonly ScopedCorridor[],
-): Map<string, InternalGraphEdge[]> {
-  const adjacency = new Map<string, InternalGraphEdge[]>();
-  const directedPairs = new Set<string>();
-  for (const slug of stopBySlug.keys()) {
-    adjacency.set(slug, []);
-  }
-
-  for (const { corridor, packStopSlugs } of scopedCorridors) {
-    if (!stopBySlug.has(corridor.origin_slug) || !stopBySlug.has(corridor.destination_slug)) {
-      continue;
-    }
-    const chain = orderedStopsAlongCorridor(corridor, stopBySlug, packStopSlugs);
-    const cumMeters = cumulativePolylineMeters(corridor.coordinates);
-    const totalMeters = cumMeters[cumMeters.length - 1] ?? 0;
-    const totalSteps = Math.max(1, chain.length - 1);
-    for (let startIdx = 0; startIdx < chain.length - 1; startIdx += 1) {
-      for (let endIdx = startIdx + 1; endIdx < chain.length; endIdx += 1) {
-        const startItem = chain[startIdx]!;
-        const endItem = chain[endIdx]!;
-        const pairKey = `${startItem.slug}->${endItem.slug}`;
-        const isFullSpan = startIdx === 0 && endIdx === totalSteps;
-        if (!isFullSpan && directedPairs.has(pairKey)) {
-          continue;
-        }
-        const fraction =
-          totalMeters > 10 &&
-          startItem.vertexIdx >= 0 &&
-          endItem.vertexIdx > startItem.vertexIdx &&
-          endItem.vertexIdx < cumMeters.length
-            ? Math.max(
-                0.08,
-                Math.min(
-                  1,
-                  ((cumMeters[endItem.vertexIdx] ?? 0) - (cumMeters[startItem.vertexIdx] ?? 0)) /
-                    totalMeters,
-                ),
-              )
-            : (endIdx - startIdx) / totalSteps;
-        const fareMin = isFullSpan
-          ? corridor.off_peak_fare_min
-          : roundFareTo50(corridor.off_peak_fare_min * fraction);
-        const fareMax = isFullSpan
-          ? corridor.peak_fare_max
-          : Math.max(fareMin, roundFareTo50(corridor.peak_fare_max * fraction));
-        const minutes = isFullSpan
-          ? corridor.estimated_minutes
-          : Math.max(4, Math.round(corridor.estimated_minutes * fraction));
-        const subCoords =
-          corridor.coordinates.length >= 2
-            ? corridor.coordinates.slice(startItem.vertexIdx, endItem.vertexIdx + 1)
-            : corridor.coordinates;
-        const originStop = stopBySlug.get(startItem.slug)!;
-        const destStop = stopBySlug.get(endItem.slug)!;
-        const coordsToUse =
-          subCoords.length >= 2
-            ? subCoords
-            : ([
-                [originStop.longitude, originStop.latitude],
-                [destStop.longitude, destStop.latitude],
-              ] as const);
-
-        const segMeters =
-          coordsToUse.length >= 2
-            ? polylineDistanceMeters(coordsToUse)
-            : haversineDistanceMeters(
-                originStop.latitude,
-                originStop.longitude,
-                destStop.latitude,
-                destStop.longitude,
-              );
-        const isCommunityTraced =
-          isFullSpan && corridor.verification_status === "community_traced";
-        const candidateEdge: InternalGraphEdge = {
-          legKind: "transit",
-          originSlug: startItem.slug,
-          destinationSlug: endItem.slug,
-          corridorSlug: corridor.slug,
-          calloutLabel: corridor.callout_label,
-          vehicleModes: corridor.vehicle_modes,
-          fareMin,
-          fareMax,
-          estimatedMinutes: minutes,
-          distanceMeters: segMeters,
-          boardingHint: originStop.boarding_hint,
-          coordinates: coordsToUse,
-          isCommunityTraced,
-        };
-        const bucket = adjacency.get(startItem.slug);
-        if (bucket) {
-          const existingIdx = bucket.findIndex(
-            (item) => item.legKind === "transit" && item.destinationSlug === endItem.slug,
-          );
-          if (existingIdx >= 0) {
-            const existingEdge = bucket[existingIdx]!;
-            if (!existingEdge.isCommunityTraced || candidateEdge.isCommunityTraced) {
-              const isIntercitySub =
-                !isFullSpan && corridor.vehicle_modes.includes("intercity_sienna");
-              const shouldReplace =
-                candidateEdge.isCommunityTraced ||
-                (!isIntercitySub &&
-                  (isFullSpan || segMeters < existingEdge.distanceMeters * 0.92));
-              if (shouldReplace) {
-                bucket[existingIdx] = candidateEdge;
-              }
-            }
-          } else {
-            bucket.push(candidateEdge);
-          }
-        }
-        directedPairs.add(pairKey);
-      }
-    }
-  }
-
-  // Ensure every informal transit segment has a return direction
-  const reverseEdges: InternalGraphEdge[] = [];
-  for (const edges of adjacency.values()) {
-    for (const edge of edges) {
-      const revKey = `${edge.destinationSlug}->${edge.originSlug}`;
-      if (edge.legKind === "transit" && !directedPairs.has(revKey)) {
-        directedPairs.add(revKey);
-        const revOrigin = stopBySlug.get(edge.destinationSlug);
-        const revDest = stopBySlug.get(edge.originSlug);
-        if (revOrigin && revDest) {
-          reverseEdges.push({
-            legKind: "transit",
-            originSlug: edge.destinationSlug,
-            destinationSlug: edge.originSlug,
-            corridorSlug: edge.corridorSlug,
-            calloutLabel: "",
-            vehicleModes: edge.vehicleModes,
-            fareMin: edge.fareMin,
-            fareMax: edge.fareMax,
-            estimatedMinutes: edge.estimatedMinutes,
-            distanceMeters: edge.distanceMeters,
-            boardingHint: revOrigin.boarding_hint,
-            coordinates: [...edge.coordinates].reverse(),
-            isCommunityTraced: false,
-          });
-        }
-      }
-    }
-  }
-  for (const revEdge of reverseEdges) {
-    adjacency.get(revEdge.originSlug)?.push(revEdge);
-  }
-
-  const stopList = Array.from(stopBySlug.values());
-  for (let firstIndex = 0; firstIndex < stopList.length; firstIndex += 1) {
-    const originStop = stopList[firstIndex];
-    if (!originStop) continue;
-    for (let secondIndex = firstIndex + 1; secondIndex < stopList.length; secondIndex += 1) {
-      const targetStop = stopList[secondIndex];
-      if (!targetStop) continue;
-      const meters = haversineDistanceMeters(
-        originStop.latitude,
-        originStop.longitude,
-        targetStop.latitude,
-        targetStop.longitude,
-      );
-      if (meters >= 1 && meters <= MAX_WALK_TRANSFER_METERS) {
-        const walkMinutes = Math.max(1, Math.round(meters / 75));
-        adjacency
-          .get(originStop.slug)
-          ?.push(makeWalkEdge(originStop, targetStop, walkMinutes, meters));
-        adjacency
-          .get(targetStop.slug)
-          ?.push(makeWalkEdge(targetStop, originStop, walkMinutes, meters));
-      }
-    }
-  }
-  return adjacency;
-}
-
-function makeWalkEdge(
-  originStop: StopZoneItem,
-  targetStop: StopZoneItem,
-  walkMinutes: number,
-  distanceMeters: number,
-): InternalGraphEdge {
-  return {
-    legKind: "walk_transfer",
-    originSlug: originStop.slug,
-    destinationSlug: targetStop.slug,
-    corridorSlug: null,
-    calloutLabel: "",
-    vehicleModes: ["walk"],
-    fareMin: 0,
-    fareMax: 0,
-    estimatedMinutes: walkMinutes,
-    distanceMeters,
-    boardingHint: `Walk ~${walkMinutes} min to ${targetStop.name}`,
-    coordinates: [
-      [originStop.longitude, originStop.latitude],
-      [targetStop.longitude, targetStop.latitude],
-    ],
-    isCommunityTraced: false,
-  };
-}
-
-function runDijkstra(
-  originSlugs: readonly string[],
-  destinationSlugs: Set<string>,
-  adjacency: Map<string, InternalGraphEdge[]>,
-  costFn: (edge: InternalGraphEdge, isTransfer: boolean) => number,
-): InternalGraphEdge[] {
-  interface QueueNode {
-    readonly cost: number;
-    readonly slug: string;
-    readonly path: InternalGraphEdge[];
-  }
-  const frontier: QueueNode[] = [];
-  const bestCost = new Map<string, number>();
-  for (const slug of originSlugs) {
-    bestCost.set(slug, 0);
-    frontier.push({ cost: 0, slug, path: [] });
-  }
-  while (frontier.length > 0) {
-    frontier.sort((left, right) => left.cost - right.cost);
-    const current = frontier.shift();
-    if (!current) {
-      break;
-    }
-    if (destinationSlugs.has(current.slug) && current.path.length > 0) {
-      return current.path;
-    }
-    if (current.cost > (bestCost.get(current.slug) ?? Number.POSITIVE_INFINITY)) {
-      continue;
-    }
-    for (const edge of adjacency.get(current.slug) ?? []) {
-      const isTransfer = current.path.length > 0 && edge.legKind === "transit";
-      const nextCost = current.cost + costFn(edge, isTransfer);
-      if (nextCost < (bestCost.get(edge.destinationSlug) ?? Number.POSITIVE_INFINITY)) {
-        bestCost.set(edge.destinationSlug, nextCost);
-        frontier.push({ cost: nextCost, slug: edge.destinationSlug, path: [...current.path, edge] });
-      }
-    }
-  }
-  return [];
+function estimatedTransitMinutes(distanceKm: number): number {
+  const minutes = distanceKm <= SHORT_TRIP_KM
+    ? distanceKm * SHORT_TRIP_MINUTES_PER_KM
+    : LONG_TRIP_BASE_MINUTES + distanceKm * LONG_TRIP_MINUTES_PER_KM;
+  return Math.max(MIN_TRANSIT_MINUTES, Math.min(MAX_TRANSIT_MINUTES, Math.round(minutes)));
 }
 
 function buildItineraryResult(
-  strategyLabel: string,
-  edges: readonly InternalGraphEdge[],
-  stopBySlug: Map<string, StopZoneItem>,
+  strategyLabel: StrategyLabel,
+  legs: readonly RouteLegOption[],
 ): ItineraryResult {
-  const legs: RouteLegOption[] = edges.map((edge) => ({
-    legKind: edge.legKind,
-    originName: stopBySlug.get(edge.originSlug)?.name ?? edge.originSlug,
-    destinationName: stopBySlug.get(edge.destinationSlug)?.name ?? edge.destinationSlug,
-    originSlug: edge.originSlug,
-    destinationSlug: edge.destinationSlug,
-    corridorSlug: edge.corridorSlug,
-    calloutLabel: edge.calloutLabel,
-    vehicleModes: edge.vehicleModes,
-    fareMin: edge.fareMin,
-    fareMax: edge.fareMax,
-    estimatedMinutes: edge.estimatedMinutes,
-    boardingHint: edge.boardingHint,
-    coordinates: edge.coordinates,
-  }));
   const transitLegs = legs.filter((leg) => leg.legKind === "transit");
   return {
     strategyLabel,

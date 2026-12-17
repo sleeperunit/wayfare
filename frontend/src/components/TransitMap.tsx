@@ -254,6 +254,27 @@ export function TransitMap({
     setRegionFocus("active");
   }, [activeItinerary]);
 
+  const transitLegs = useMemo(
+    () => (activeItinerary?.legs ?? []).filter((leg) => leg.legKind === "transit"),
+    [activeItinerary],
+  );
+  const editableTransitLeg = transitLegs[editableLegIndex] ?? transitLegs[0] ?? null;
+  const traceEndSlug = isTracingRoute ? editableTransitLeg?.destinationSlug : undefined;
+
+  const activeStopRoles = useMemo(() => {
+    const roles = new Map<string, "origin" | "dest" | "transfer">();
+    const legs = activeItinerary?.legs;
+    if (!legs?.length) return roles;
+    for (const leg of legs) {
+      roles.set(leg.originSlug, "transfer");
+      roles.set(leg.destinationSlug, "transfer");
+    }
+    // Trip endpoints include walking legs and do not change when the trace selection changes.
+    roles.set(legs.at(-1)!.destinationSlug, "dest");
+    roles.set(legs[0]!.originSlug, "origin");
+    return roles;
+  }, [activeItinerary]);
+
   const allStops = useMemo(() => {
     const unique = new Map<string, StopZoneItem>();
     for (const pack of packs) {
@@ -282,52 +303,35 @@ export function TransitMap({
         latitude: origLat,
       });
     }
-    if (lastLeg) {
-      const savedLastCoord = lastLeg.coordinates[lastLeg.coordinates.length - 1];
-      const effectiveDest = isTracingRoute && editedDestCoord ? editedDestCoord : savedLastCoord;
-      if (effectiveDest) {
-        const existingDest = unique.get(lastLeg.destinationSlug);
-        if (existingDest) {
-          unique.set(lastLeg.destinationSlug, {
-            ...existingDest,
-            longitude: effectiveDest[0],
-            latitude: effectiveDest[1],
-          });
-        } else {
-          unique.set(lastLeg.destinationSlug, {
-            slug: lastLeg.destinationSlug,
-            name: lastLeg.destinationName,
-            aliases: [],
-            zone_name: "Pinned Destination",
-            boarding_hint: `Drop-off at ${lastLeg.destinationName}`,
-            longitude: effectiveDest[0],
-            latitude: effectiveDest[1],
-          });
-        }
-      }
+    for (const leg of legs) {
+      const slug = leg.destinationSlug;
+      if (leg !== lastLeg && activeStopRoles.get(slug) !== "transfer") continue;
+      const draft = leg === editableTransitLeg && isTracingRoute ? editedDestCoord : null;
+      const position = draft ?? leg.coordinates.at(-1);
+      if (!position) continue;
+      const stop = unique.get(slug) ?? {
+        slug,
+        name: leg.destinationName,
+        aliases: [],
+        zone_name: leg === lastLeg ? "Pinned Destination" : "Transfer",
+        boarding_hint: `Drop-off at ${leg.destinationName}`,
+      };
+      unique.set(slug, { ...stop, longitude: position[0], latitude: position[1] });
     }
     return Array.from(unique.values());
-  }, [activeItinerary, editedDestCoord, isTracingRoute, packs]);
+  }, [activeItinerary, activeStopRoles, editableTransitLeg, editedDestCoord, isTracingRoute, packs]);
 
   const allStopsRef = useRef(allStops);
   allStopsRef.current = allStops;
 
   const allCorridors = useMemo(() => packs.flatMap((pack) => pack.corridors), [packs]);
 
-  const activeRouteStopSlugs = useMemo(() => {
-    const slugs = new Set<string>();
-    for (const leg of activeItinerary?.legs ?? []) {
-      slugs.add(leg.originSlug);
-      slugs.add(leg.destinationSlug);
-    }
-    return slugs;
-  }, [activeItinerary]);
 
   const focusedGraph = useMemo(() => {
     if (regionFocus === "nigeria") {
       const stops = allStops.filter(
         (stop) =>
-          NATIONWIDE_PRIMARY_HUB_SLUGS.has(stop.slug) || activeRouteStopSlugs.has(stop.slug),
+          NATIONWIDE_PRIMARY_HUB_SLUGS.has(stop.slug) || activeStopRoles.has(stop.slug),
       );
       const corridors = packs
         .filter(
@@ -340,7 +344,7 @@ export function TransitMap({
 
     if (regionFocus === "rivers-abia") {
       const stops = allStops.filter(
-        (stop) => INTERCITY_TRUNK_SLUGS.has(stop.slug) || activeRouteStopSlugs.has(stop.slug),
+        (stop) => INTERCITY_TRUNK_SLUGS.has(stop.slug) || activeStopRoles.has(stop.slug),
       );
       const corridors = packs
         .filter((pack) => pack.pack_id === "ng-rivers-abia-corridor")
@@ -432,7 +436,7 @@ export function TransitMap({
     const boxMaxLat = maxLat + latPad;
 
     const inBoxStops = allStops.filter((stop) => {
-      if (activeRouteStopSlugs.has(stop.slug)) {
+      if (activeStopRoles.has(stop.slug)) {
         return true;
       }
       const inside =
@@ -450,7 +454,7 @@ export function TransitMap({
       (corr) => inBoxSlugs.has(corr.origin_slug) && inBoxSlugs.has(corr.destination_slug),
     );
     return { stops: inBoxStops, corridors: inBoxCorridors };
-  }, [activeItinerary, activeRouteStopSlugs, allCorridors, allStops, packs, regionFocus]);
+  }, [activeItinerary, activeStopRoles, allCorridors, allStops, packs, regionFocus]);
 
   const focusedStops = focusedGraph.stops;
   const focusedCorridors = focusedGraph.corridors;
@@ -661,7 +665,7 @@ export function TransitMap({
             type: "circle",
             source: "wayfare-stops",
             paint: {
-              "circle-radius": ["match", ["get", "role"], "origin", 8, "dest", 8, 5.5],
+              "circle-radius": ["match", ["get", "role"], "origin", 8, "dest", 8, "transfer", 7, 5.5],
               "circle-color": [
                 "match",
                 ["get", "role"],
@@ -669,6 +673,8 @@ export function TransitMap({
                 "#187954",
                 "dest",
                 "#d4942a",
+                "transfer",
+                "#186fa1",
                 "#111311",
               ],
               "circle-stroke-width": 2.2,
@@ -691,8 +697,7 @@ export function TransitMap({
 
           map.on("mousedown", "wayfare-stops-circle", (downEvt) => {
             if (!isTracingRef.current) return;
-            const role = downEvt.features?.[0]?.properties?.role as string | undefined;
-            if (role !== "dest") return;
+            if (!downEvt.features?.[0]?.properties?.isTraceEnd) return;
             downEvt.preventDefault();
             isDraggingDestMapRef.current = true;
             map.dragPan.disable();
@@ -751,15 +756,12 @@ export function TransitMap({
     };
   }, [viewMode, isOnline, mapFailed]);
 
-  // 2. Sync live corridors, active route, and clickable stops into MapLibre sources
+  // 2. Sync route geometry separately so dragging a stop doesn't reload the road network.
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!map || !isVectorReady || isTracingRoute) {
-      return;
-    }
+    if (!map || !isVectorReady) return;
     const corridorsSrc = map.getSource("wayfare-corridors") as GeoJSONSource | undefined;
     const activeSrc = map.getSource("wayfare-active-route") as GeoJSONSource | undefined;
-    const stopsSrc = map.getSource("wayfare-stops") as GeoJSONSource | undefined;
 
     corridorsSrc?.setData({
       type: "FeatureCollection",
@@ -786,9 +788,12 @@ export function TransitMap({
           },
         })),
     });
+  }, [isVectorReady, allCorridors, activeItinerary]);
 
-    const firstSlug = activeItinerary?.legs[0]?.originSlug ?? null;
-    const lastSlug = activeItinerary?.legs[activeItinerary.legs.length - 1]?.destinationSlug ?? null;
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !isVectorReady) return;
+    const stopsSrc = map.getSource("wayfare-stops") as GeoJSONSource | undefined;
     stopsSrc?.setData({
       type: "FeatureCollection",
       features: allStops.map((stop) => ({
@@ -796,7 +801,8 @@ export function TransitMap({
         properties: {
           slug: stop.slug,
           name: stop.name,
-          role: stop.slug === firstSlug ? "origin" : stop.slug === lastSlug ? "dest" : "hub",
+          role: activeStopRoles.get(stop.slug) ?? "hub",
+          isTraceEnd: stop.slug === traceEndSlug,
         },
         geometry: {
           type: "Point" as const,
@@ -804,7 +810,7 @@ export function TransitMap({
         },
       })),
     });
-  }, [isVectorReady, allCorridors, allStops, activeItinerary]);
+  }, [isVectorReady, allStops, activeStopRoles, traceEndSlug]);
 
   const svgWidth = Math.max(280, canvasSize.width);
   const svgHeight = Math.max(220, canvasSize.height);
@@ -845,18 +851,11 @@ export function TransitMap({
     }
   }, [isVectorReady, bounds, isDesktopStage, isDockMinimized, desktopDockClearance]);
 
-  const transitLegs = useMemo(
-    () => (activeItinerary?.legs ?? []).filter((leg) => leg.legKind === "transit"),
-    [activeItinerary],
-  );
-
   useEffect(() => {
     setEditableLegIndex(0);
     setEditedDestCoord(null);
     setIsMovingDestination(false);
   }, [activeItinerary]);
-
-  const editableTransitLeg = transitLegs[editableLegIndex] ?? transitLegs[0] ?? null;
 
   const rawDraftCoords = useMemo(() => {
     if (
@@ -1006,23 +1005,6 @@ export function TransitMap({
       .join(" ");
   };
 
-  const activeEndpointSlugs = useMemo(() => {
-    if (!activeItinerary || activeItinerary.legs.length === 0) {
-      return { origin: null, destination: null, transfers: new Set<string>() };
-    }
-    const firstLeg = activeItinerary.legs[0]!;
-    const lastLeg = activeItinerary.legs[activeItinerary.legs.length - 1]!;
-    const transfers = new Set<string>();
-    for (const leg of activeItinerary.legs) {
-      if (leg.originSlug !== firstLeg.originSlug) transfers.add(leg.originSlug);
-      if (leg.destinationSlug !== lastLeg.destinationSlug) transfers.add(leg.destinationSlug);
-    }
-    return {
-      origin: firstLeg.originSlug,
-      destination: lastLeg.destinationSlug,
-      transfers,
-    };
-  }, [activeItinerary]);
 
   // Greedy non-overlapping label layout so hub names never collide with dots or each other
   const hubRenderNodes = useMemo(() => {
@@ -1043,15 +1025,11 @@ export function TransitMap({
     }
 
     const prioritized = [...focusedStops].sort((left, right) => {
-      const score = (item: StopZoneItem): number => {
-        if (
-          item.slug === activeEndpointSlugs.origin ||
-          item.slug === activeEndpointSlugs.destination
-        ) {
-          return 4;
-        }
-        if (activeEndpointSlugs.transfers.has(item.slug)) return 3;
-        if (MAJOR_HUB_SLUGS.has(item.slug)) return 2;
+      const score = (stop: StopZoneItem): number => {
+        const role = activeStopRoles.get(stop.slug);
+        if (role === "origin" || role === "dest") return 4;
+        if (role === "transfer") return 3;
+        if (MAJOR_HUB_SLUGS.has(stop.slug)) return 2;
         return 1;
       };
       return score(right) - score(left);
@@ -1059,9 +1037,10 @@ export function TransitMap({
 
     return prioritized.map((stop) => {
       const projected = projectToSvg(stop.longitude, stop.latitude);
-      const isOrigin = stop.slug === activeEndpointSlugs.origin;
-      const isDest = stop.slug === activeEndpointSlugs.destination;
-      const isTransfer = activeEndpointSlugs.transfers.has(stop.slug);
+      const role = activeStopRoles.get(stop.slug);
+      const isOrigin = role === "origin";
+      const isDest = role === "dest";
+      const isTransfer = role === "transfer";
       const isMajor = MAJOR_HUB_SLUGS.has(stop.slug);
 
       const shortLabel = stop.name
@@ -1129,7 +1108,7 @@ export function TransitMap({
       };
     });
   }, [
-    activeEndpointSlugs,
+    activeStopRoles,
     desktopDockClearance,
     focusedStops,
     isDesktopStage,
@@ -1812,6 +1791,7 @@ export function TransitMap({
                 pillH,
                 chosenLabelBox,
               } = node;
+              const isTraceEnd = stop.slug === traceEndSlug;
               const radius = isOrigin || isDest ? 7.5 : isTransfer ? 6.2 : isMajor ? 5 : 4;
               const fill = isOrigin
                 ? "var(--accent-emerald)"
@@ -1828,13 +1808,13 @@ export function TransitMap({
                     key={stop.slug}
                     style={{
                       cursor: isTracingRoute
-                        ? isDest
+                        ? isTraceEnd
                           ? "grab"
                           : "crosshair"
                         : "pointer",
                     }}
                     onPointerDown={
-                      isTracingRoute && isDest
+                      isTraceEnd
                         ? (downEvt) => {
                             if (downEvt.button !== 0) return;
                             downEvt.stopPropagation();
@@ -1844,7 +1824,7 @@ export function TransitMap({
                         : undefined
                     }
                     onPointerMove={
-                      isTracingRoute && isDest
+                      isTraceEnd
                         ? (moveEvt) => {
                             if (
                               !isDraggingDestSvgRef.current ||
@@ -1862,7 +1842,7 @@ export function TransitMap({
                         : undefined
                     }
                     onPointerUp={
-                      isTracingRoute && isDest
+                      isTraceEnd
                         ? (upEvt) => {
                             upEvt.stopPropagation();
                             if (upEvt.currentTarget.hasPointerCapture(upEvt.pointerId)) {
