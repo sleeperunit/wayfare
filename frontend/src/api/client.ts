@@ -6,11 +6,8 @@ import {
   saveRegisteredDeviceId,
   type AnonymousDeviceIdentity,
 } from "../storage/anonymous_identity";
-import {
-  enqueueOfflineMutation,
-  listQueuedMutations,
-  removeQueuedMutation,
-} from "../storage/offline_store";
+import type { QueuedMutation } from "../storage/offline_store";
+import { flushQueuedReports, sendOrQueue } from "./outbox";
 import type {
   CompiledCityPack,
   LiveQuestionState,
@@ -70,8 +67,6 @@ export interface SurveyAnswerInput {
   readonly condition: TripCondition;
   readonly landmark_tip?: string;
 }
-
-class ClientValidationError extends Error {}
 
 async function fetchWithTimeout(input: string, init?: RequestInit): Promise<Response> {
   const controller = new AbortController();
@@ -201,41 +196,11 @@ export async function syncDevicePresence(
 export async function submitTripOrQueueOffline(
   payload: TripSubmitInput,
 ): Promise<{ queuedOffline: boolean; matchedCorridorSlug: string | null }> {
-  const idempotencyKey = crypto.randomUUID();
-  const bodyJson = JSON.stringify(payload);
-  try {
-    const response = await signedFetch("POST", "/api/v1/trips", bodyJson, idempotencyKey);
-    if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
-      let detail = "Please check the route and fare fields and try again.";
-      try {
-        const errBody = (await response.json()) as { error?: { message?: string } };
-        if (errBody.error?.message) {
-          detail = errBody.error.message;
-        }
-      } catch {
-        // Use fallback detail
-      }
-      throw new ClientValidationError(detail);
-    }
-    if (!response.ok) {
-      throw new Error(`Trip submission failed (${response.status})`);
-    }
-    const result = (await response.json()) as { matched_corridor_slug: string | null };
-    return { queuedOffline: false, matchedCorridorSlug: result.matched_corridor_slug };
-  } catch (error) {
-    if (error instanceof ClientValidationError) {
-      throw error;
-    }
-    await enqueueOfflineMutation({
-      idempotencyKey,
-      method: "POST",
-      path: "/api/v1/trips",
-      bodyJson,
-      queuedAtIso: new Date().toISOString(),
-      label: `${payload.origin_label} to ${payload.destination_label} (${payload.fare_amount})`,
-    });
-    return { queuedOffline: true, matchedCorridorSlug: null };
-  }
+  const label = `${payload.origin_label} to ${payload.destination_label} (${payload.currency_code} ${payload.fare_amount})`;
+  const response = await sendOrQueue("/api/v1/trips", JSON.stringify(payload), label, sendMutation);
+  if (!response) return { queuedOffline: true, matchedCorridorSlug: null };
+  const receipt = await response.json().catch(() => null) as { matched_corridor_slug?: string } | null;
+  return { queuedOffline: false, matchedCorridorSlug: receipt?.matched_corridor_slug ?? null };
 }
 
 export async function askLiveFareQuestion(payload: AskQuestionInput): Promise<LiveQuestionState> {
@@ -351,52 +316,17 @@ export async function submitSurveyAnswerOrQueue(
   payload: SurveyAnswerInput,
 ): Promise<{ queuedOffline: boolean }> {
   const path = `/api/v1/surveys/${dispatchId}/respond`;
-  const idempotencyKey = crypto.randomUUID();
-  const bodyJson = JSON.stringify(payload);
-  try {
-    const response = await signedFetch("POST", path, bodyJson, idempotencyKey);
-    if (!response.ok) {
-      throw new Error(`Survey submission failed (${response.status})`);
-    }
-    return { queuedOffline: false };
-  } catch {
-    await enqueueOfflineMutation({
-      idempotencyKey,
-      method: "POST",
-      path,
-      bodyJson,
-      queuedAtIso: new Date().toISOString(),
-      label: `Fare answer (${dispatchId.slice(0, 8)})`,
-    });
-    return { queuedOffline: true };
-  }
+  const label = payload.is_skipped ? "Skipped fare question" : `Fare answer (${payload.fare_amount})`;
+  const response = await sendOrQueue(path, JSON.stringify(payload), label, sendMutation);
+  return { queuedOffline: response === null };
 }
 
-export async function flushOfflineOutbox(): Promise<number> {
-  const queued = await listQueuedMutations();
-  if (queued.length === 0) {
-    return 0;
-  }
-  let flushedCount = 0;
-  for (const mutation of queued) {
-    try {
-      const response = await signedFetch(
-        mutation.method,
-        mutation.path,
-        mutation.bodyJson,
-        mutation.idempotencyKey,
-      );
-      if (response.ok || response.status === 409 || (response.status >= 400 && response.status < 500)) {
-        await removeQueuedMutation(mutation.idempotencyKey);
-        if (response.ok || response.status === 409) {
-          flushedCount += 1;
-        }
-      }
-    } catch {
-      break;
-    }
-  }
-  return flushedCount;
+export function flushOfflineOutbox(): Promise<number> {
+  return flushQueuedReports(sendMutation);
+}
+
+function sendMutation(mutation: QueuedMutation): Promise<Response> {
+  return signedFetch(mutation.method, mutation.path, mutation.bodyJson, mutation.idempotencyKey);
 }
 
 export interface RouteTraceEditInput {

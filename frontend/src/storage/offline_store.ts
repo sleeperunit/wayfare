@@ -8,6 +8,8 @@ export interface QueuedMutation {
   readonly bodyJson: string;
   readonly queuedAtIso: string;
   readonly label: string;
+  readonly rejectionStatus?: number;
+  readonly retryAfterMs?: number;
 }
 
 interface OfflineAppSchema extends DBSchema {

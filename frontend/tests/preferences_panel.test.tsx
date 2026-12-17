@@ -64,7 +64,10 @@ describe("PreferencesPanel", () => {
 function panelProps() {
   return {
     preferences,
-    queuedMutationCount: 0,
+    outbox: {
+      queuedCount: 0, rejected: [], isRetrying: false,
+      refreshOutbox: vi.fn(), onQueued: vi.fn(), dismissRejected: vi.fn(),
+    },
     isPushBusy: false,
     onUpdatePreferences: vi.fn<(next: UserPreferences) => Promise<void>>(),
     onTogglePush: vi.fn<() => Promise<void>>(),

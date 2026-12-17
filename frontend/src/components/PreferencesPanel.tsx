@@ -1,10 +1,11 @@
 import { NATIONWIDE_COMMUTE_ZONES } from "../packs/nigeria_states";
 import type { UserPreferences } from "../types";
+import type { useOfflineOutbox } from "../useOfflineOutbox";
 import { IconClose } from "./Icons";
 
 interface PreferencesPanelProps {
   readonly preferences: UserPreferences;
-  readonly queuedMutationCount: number;
+  readonly outbox: ReturnType<typeof useOfflineOutbox>;
   readonly onUpdatePreferences: (nextPrefs: UserPreferences) => Promise<void>;
   readonly onTogglePush: () => Promise<void>;
   readonly isPushBusy: boolean;
@@ -129,7 +130,7 @@ function CommuteZones({ preferences, onUpdatePreferences }: SettingsProps) {
 }
 
 function DeviceControls({
-  preferences, onUpdatePreferences, onSyncPacks, onSimulateMotion, queuedMutationCount,
+  preferences, onUpdatePreferences, onSyncPacks, onSimulateMotion, outbox,
 }: PreferencesPanelProps) {
   const isPaused = preferences.isMotionPulsePaused;
   return (
@@ -155,11 +156,35 @@ function DeviceControls({
       <button type="button" className="btn" onClick={() => void onSyncPacks()}>
         Refresh Offline Routes
       </button>
-      {queuedMutationCount > 0 ? (
-        <span className="field-hint tabular-nums">
-          <strong>{queuedMutationCount}</strong> saved offline
-        </span>
-      ) : null}
+      <ReportStatus outbox={outbox} />
     </div>
+  );
+}
+
+function ReportStatus({ outbox }: Pick<PreferencesPanelProps, "outbox">) {
+  return (
+    <>
+      {outbox.queuedCount > 0 ? (
+        <div className="chip-row">
+          <span className="field-hint tabular-nums">{outbox.queuedCount} waiting to send</span>
+          {navigator.onLine && !outbox.isRetrying ? (
+            <button type="button" className="btn" onClick={outbox.refreshOutbox}>Retry now</button>
+          ) : null}
+        </div>
+      ) : null}
+      {outbox.rejected.map((report) => (
+        <div className="field" key={report.idempotencyKey}>
+          <strong>Not sent: {report.label}</strong>
+          <span className="field-hint">
+            {report.rejectionStatus === 409
+              ? "This submission conflicts with an earlier answer or an expired question."
+              : "The server rejected this report. Check the details before submitting again."}
+          </span>
+          <button type="button" className="btn" onClick={() => void outbox.dismissRejected(report)}>
+            Discard saved copy
+          </button>
+        </div>
+      ))}
+    </>
   );
 }

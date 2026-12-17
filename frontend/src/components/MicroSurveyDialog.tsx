@@ -50,6 +50,7 @@ export function MicroSurveyDialog({
   const [condition, setCondition] = useState<TripCondition>("normal");
   const [landmarkTip, setLandmarkTip] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [isShaking, setIsShaking] = useState(false);
 
   const triggerShake = (): void => {
@@ -84,6 +85,7 @@ export function MicroSurveyDialog({
     }
     if (survey && !dialog.open) {
       setFareValue("");
+      setSubmitError(null);
       setLandmarkTip("");
       setCondition("normal");
       dialog.showModal();
@@ -125,6 +127,8 @@ export function MicroSurveyDialog({
         meta.isQuestion,
       );
       await closeDialogSmoothly(dialogRef.current, "answered");
+    } catch (failure) {
+      setSubmitError(failure instanceof Error ? failure.message : "Could not send your answer.");
     } finally {
       setIsSaving(false);
     }
@@ -148,6 +152,8 @@ export function MicroSurveyDialog({
         false,
       );
       await closeDialogSmoothly(dialogRef.current, "skipped");
+    } catch (failure) {
+      setSubmitError(failure instanceof Error ? failure.message : "Could not skip this question.");
     } finally {
       setIsSaving(false);
     }
@@ -205,6 +211,7 @@ export function MicroSurveyDialog({
             <span>{survey.destination_label}</span>
           </div>
 
+          {submitError ? <p role="alert">{submitError}</p> : null}
           <form
             className={isShaking ? "is-shaking" : ""}
             onSubmit={(submitEvent) => void handleSubmit(submitEvent)}

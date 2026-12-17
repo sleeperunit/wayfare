@@ -1,6 +1,7 @@
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFarePrompts } from "./useFarePrompts";
 import { usePreferences } from "./usePreferences";
+import { useOfflineOutbox } from "./useOfflineOutbox";
 import {
   askLiveFareQuestion,
   ensureRegisteredIdentity,
@@ -9,7 +10,7 @@ import {
   fetchQuestionStatus,
   fetchRecentAreaRouteUpdates,
 
-  flushOfflineOutbox,
+
   replyToOpenQuestion,
   submitSurveyAnswerOrQueue,
   submitTracedRouteEdit,
@@ -50,7 +51,7 @@ import {
 } from "./domain/offline_router";
 import { BUNDLED_CITY_PACKS } from "./packs/bundled_packs";
 import {
-  listQueuedMutations,
+
   loadCachedPacks,
   loadUserPreferences,
   saveCachedPacks,
@@ -220,7 +221,7 @@ export function App() {
   );
   const [isAskingLive, setIsAskingLive] = useState(false);
   const [shareOpenRequest, setShareOpenRequest] = useState<ShareFareOpenRequest | null>(null);
-  const [queuedCount, setQueuedCount] = useState(0);
+
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
   const [confettiBurstKey, setConfettiBurstKey] = useState(0);
 
@@ -238,6 +239,7 @@ export function App() {
     preferences, handleUpdatePreferences, handleTogglePush, isPushBusy,
     initializePreferences, isInitialized,
   } = usePreferences(bridge, isOnline, pushToast);
+  const outbox = useOfflineOutbox(isInitialized, isOnline, pushToast);
   const { firstPendingPrompt, activeSurvey, setActiveSurvey, dismissPrompt } = useFarePrompts(
     isInitialized && !preferences.isSurveysPaused,
     isOnline,
@@ -449,10 +451,10 @@ export function App() {
     };
 
     const bootstrapOfflineState = async (): Promise<void> => {
-      const [storedPrefs, cachedPacks, pendingMutations, localIdentity] = await Promise.all([
+      const [storedPrefs, cachedPacks, localIdentity] = await Promise.all([
         loadUserPreferences(),
         loadCachedPacks(),
-        listQueuedMutations(),
+
         getOrCreateAnonymousIdentity().catch(() => null),
       ]);
       if (isCancelled) return;
@@ -460,7 +462,7 @@ export function App() {
         setCurrentDeviceId(localIdentity.deviceId);
       }
       initializePreferences(storedPrefs);
-      setQueuedCount(pendingMutations.length);
+
       const initialPacks = upgradeCachedPacksIfOutdated(cachedPacks, BUNDLED_CITY_PACKS);
       if (cachedPacks.length === 0 || initialPacks !== cachedPacks) {
         await saveCachedPacks(initialPacks);
@@ -515,16 +517,6 @@ export function App() {
           // Keep local offline route search results
         }
 
-        try {
-          const flushed = await flushOfflineOutbox();
-          if (!isCancelled && flushed > 0) {
-            setQueuedCount((await listQueuedMutations()).length);
-            pushToast(`Sent ${flushed} saved fare report${flushed > 1 ? "s" : ""}.`);
-          }
-        } catch {
-          // Will retry outbox flush when online
-        }
-
         handleQuestionLink();
         await restoreSavedLiveQuestion();
         await announceUnseenAreaUpdates(storedPrefs.commuteZoneSlugs);
@@ -562,14 +554,6 @@ export function App() {
   useEffect(() => {
     const handleOnline = (): void => {
       setIsOnline(true);
-      void flushOfflineOutbox()
-        .then(async (flushed) => {
-          setQueuedCount((await listQueuedMutations()).length);
-          if (flushed > 0) {
-            pushToast(`Back online — sent ${flushed} saved report${flushed > 1 ? "s" : ""}.`);
-          }
-        })
-        .catch(() => undefined);
     };
     const handleOffline = (): void => {
       setIsOnline(false);
@@ -957,8 +941,8 @@ export function App() {
       destination_longitude: payload.destination_longitude ?? resolvedDest?.longitude,
       destination_latitude: payload.destination_latitude ?? resolvedDest?.latitude,
     };
-    const result = await submitTripOrQueueOffline(enrichedPayload);
-    setQueuedCount((await listQueuedMutations()).length);
+    const submission = await submitTripOrQueueOffline(enrichedPayload);
+    if (submission.queuedOffline) outbox.onQueued();
 
     let snappedCoords: readonly (readonly [number, number])[] | undefined;
     if (
@@ -984,7 +968,7 @@ export function App() {
       destination: resolvedDest,
       snappedCoords,
     });
-    if (!result.queuedOffline && navigator.onLine) {
+    if (!submission.queuedOffline && navigator.onLine) {
       try {
         const synced = await syncCityPacksFromServer(nextPacks);
         if (synced.length > 0) {
@@ -1010,8 +994,8 @@ export function App() {
     runRouteSearch(payload.origin_label, payload.destination_label, nextPacks);
 
     pushToast(
-      result.queuedOffline
-        ? "Fare saved on your phone — it will sync when you are back online."
+      submission.queuedOffline
+        ? "Fare saved on this device. We'll retry sending it automatically."
         : `Saved ${activeCurrencySymbol}${payload.fare_amount} for ${payload.origin_label} to ${payload.destination_label}.`,
     );
   };
@@ -1367,11 +1351,11 @@ export function App() {
       pushToast("Thanks — your fare answer was added.");
       return;
     }
-    const result = await submitSurveyAnswerOrQueue(targetId, payload);
+    const submission = await submitSurveyAnswerOrQueue(targetId, payload);
     dismissPrompt(targetId);
-    setQueuedCount((await listQueuedMutations()).length);
+    if (submission.queuedOffline) outbox.onQueued();
     pushToast(
-      result.queuedOffline
+      submission.queuedOffline
         ? "Your answer was saved offline and will sync shortly."
         : payload.is_skipped
           ? "Question skipped."
@@ -1826,7 +1810,7 @@ export function App() {
 
       <PreferencesPanel
         preferences={preferences}
-        queuedMutationCount={queuedCount}
+        outbox={outbox}
         onUpdatePreferences={handleUpdatePreferences}
         onTogglePush={handleTogglePush}
         isPushBusy={isPushBusy}
