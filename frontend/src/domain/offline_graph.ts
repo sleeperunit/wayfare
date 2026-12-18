@@ -197,7 +197,7 @@ function addSegment(
   outgoing.set(destination.stop.slug, {
     leg: {
       ...leg,
-      isInferred: !isFullSpan,
+      isInferred: !isFullSpan || !leg.vehicleModes.length,
       roadWaypoints: source === "community_traced" ? undefined : waypoints,
     },
     distanceMeters: polylineDistanceMeters(leg.coordinates),

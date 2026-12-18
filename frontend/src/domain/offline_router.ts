@@ -113,7 +113,8 @@ export function findOfflineItineraries(
 
 function pathLabel(path: readonly GraphEdge[]): StrategyLabel {
   if (path.length > 1) return "Connecting route";
-  return path[0]!.source === "inferred" ? "Estimated route" : "Direct";
+  const [edge] = path;
+  return edge?.source === "inferred" || edge?.leg.isInferred ? "Estimated route" : "Direct";
 }
 
 function resolveEndpoint(

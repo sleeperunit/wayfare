@@ -300,6 +300,10 @@ test.describe("Wayfare simplified spatial PWA flows", () => {
     const original = page.locator("[data-testid='map-hub-rumuokoro'] circle").first();
     const originalCenter = `${Number(await original.getAttribute("cx")).toFixed(1)} ${Number(await original.getAttribute("cy")).toFixed(1)}`;
     expect(originalCenter).not.toBe(lastSegmentPair);
+    const editedCard = page.getByTestId("itinerary-card");
+    await expect(editedCard).toContainText("Estimated route");
+    await expect(editedCard).toContainText("No fare set yet");
+    await expect(editedCard.locator(".mode-badge")).toHaveCount(0);
 
     // 4. Map views: click stop on Diagram, switch across Nigerian states & corridors via custom dropdown, and test Street Map without worker crash
     await page.getByTestId("map-hub-rumuokoro").click();

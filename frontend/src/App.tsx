@@ -615,9 +615,6 @@ export function App() {
       targetSlug,
       targetPackId: serverPackId,
       coordinates: resolvedCoords,
-      vehicleModes: payload.vehicleModes,
-      fareMin: payload.fareMin,
-      fareMax: payload.fareMax,
     }));
 
     if (search.isCurrent() && (originPin || destinationPin || payload.isDestinationEdited)) {
@@ -1213,7 +1210,7 @@ function synthesizeCustomStopItem(
     name: cleaned,
     aliases: [cleaned.toLowerCase()],
     zone_name: "Community Stop",
-    boarding_hint: `Board along main road at ${cleaned}`,
+    boarding_hint: "Confirm a boarding point locally.",
     latitude: coords[1],
     longitude: coords[0],
     pack_id: preferredPackId || "ng-nationwide",
@@ -1228,9 +1225,6 @@ function upsertCommunityTracedCorridor(
     readonly targetSlug: string | null;
     readonly targetPackId?: string | null;
     readonly coordinates: readonly (readonly [number, number])[];
-    readonly vehicleModes: readonly string[];
-    readonly fareMin: number;
-    readonly fareMax: number;
   },
 ): CompiledCityPack[] {
   const {
@@ -1239,9 +1233,6 @@ function upsertCommunityTracedCorridor(
     targetSlug,
     targetPackId: explicitPackId,
     coordinates,
-    vehicleModes,
-    fareMin,
-    fareMax,
   } = params;
   if (!origStop || !destStop || coordinates.length < 2) {
     return [...packs];
@@ -1306,34 +1297,24 @@ function upsertCommunityTracedCorridor(
     return mapped;
   }
 
-  const validModes = vehicleModes.filter(
-    (mode): mode is CorridorItem["vehicle_modes"][number] =>
-      mode === "bus" ||
-      mode === "minibus" ||
-      mode === "keke" ||
-      mode === "shared_cab" ||
-      mode === "okada" ||
-      mode === "intercity_sienna",
-  );
+
   const resolvedSlug =
     targetSlug && !packs.some((p) => p.corridors.some((c) => c.slug === targetSlug))
       ? targetSlug
       : `traced-${origStop.slug}-to-${destStop.slug}`;
 
-  const safeFareMin = fareMin > 0 ? fareMin : 0;
-  const safeFareMax = fareMax > 0 ? Math.max(safeFareMin, fareMax) : safeFareMin;
-
+  // A new trace records a path, not the vehicle or fare of the trip that was edited.
   const newCorridor: CorridorItem = {
     slug: resolvedSlug,
     origin_slug: origStop.slug,
     destination_slug: destStop.slug,
     callout_label: "",
-    vehicle_modes: validModes.length > 0 ? validModes : ["bus"],
+    vehicle_modes: [],
     coordinates,
-    off_peak_fare_min: safeFareMin,
-    off_peak_fare_max: safeFareMax,
-    peak_fare_min: safeFareMin,
-    peak_fare_max: safeFareMax,
+    off_peak_fare_min: 0,
+    off_peak_fare_max: 0,
+    peak_fare_min: 0,
+    peak_fare_max: 0,
     headway_minutes: 10,
     estimated_minutes: estMins,
     verification_status: "community_traced",

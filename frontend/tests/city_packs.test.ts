@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
 import { refreshCityPacks } from "../src/api/city_packs";
+import { findOfflineItineraries } from "../src/domain/offline_router";
 import { BUNDLED_CITY_PACKS } from "../src/packs/bundled_packs";
 import type { CompiledCityPack } from "../src/types";
 
@@ -143,6 +144,19 @@ describe("refreshCityPacks", () => {
 
     expect(refreshed[0]).toBe(CACHED_PACK);
     expect(refreshed[1]).toBe(UNCHANGED_PACK);
+  });
+
+  it("keeps a geometry-only community trace without inventing a vehicle or confirmed service", async () => {
+    const trace = { ...CACHED_PACK.corridors[0]!, verification_status: "community_traced", vehicle_modes: [] };
+    const fetchWithTimeout = serveCatalog(catalog(["cached"]), {
+      cached: Response.json({ ...CACHED_PACK, corridors: [trace] }),
+    });
+    const refreshed = await refreshCityPacks([CACHED_PACK], fetchWithTimeout);
+    const trips = findOfflineItineraries(refreshed, trace.origin_slug, trace.destination_slug);
+    expect(trips).toMatchObject([{
+      strategyLabel: "Estimated route",
+      legs: [{ corridorSlug: trace.slug, vehicleModes: [], coordinates: trace.coordinates }],
+    }]);
   });
 
   it("rejects a wholly failed refresh even with cached and local fallbacks", async () => {

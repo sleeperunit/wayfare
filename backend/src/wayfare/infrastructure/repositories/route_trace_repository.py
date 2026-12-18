@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
 from wayfare.domain.geometry_utils import polyline_length_meters
-from wayfare.domain.models import CoordinatePair, VehicleMode
+from wayfare.domain.models import CoordinatePair
 from wayfare.infrastructure.orm_models import (
     AnonymousDeviceRecord,
     CorridorRecord,
@@ -105,7 +105,7 @@ async def _resolve_target_corridor(
         preferred_corridor_slug=command.corridor_slug,
         origin_label=command.origin_label,
         destination_label=command.destination_label,
-        vehicle_mode=VehicleMode.BUS.value,
+        vehicle_mode=None,
         fare_amount=0,
         origin_coords=command.origin_coords,
         destination_coords=command.destination_coords,

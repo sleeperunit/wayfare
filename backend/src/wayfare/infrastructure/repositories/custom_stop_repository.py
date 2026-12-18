@@ -114,7 +114,7 @@ async def _persist_custom_stop(
         name=cleaned_label[:128],
         aliases=[cleaned_label.lower()],
         zone_name="Community Stop",
-        boarding_hint=f"Board along main road at {cleaned_label[:96]}",
+        boarding_hint="Confirm a boarding point locally.",
         centroid=WKTElement(f"POINT({lon_coord} {lat_coord})", srid=4326),
         radius_meters=85.0,
         h3_cell_res8=h3.latlng_to_cell(lat_coord, lon_coord, 8),

@@ -36,9 +36,6 @@ export interface TracedRouteSavePayload {
   readonly waypoints: readonly (readonly [number, number])[];
   readonly preSnappedCoordinates: readonly (readonly [number, number])[];
   readonly snapToRoads: boolean;
-  readonly vehicleModes: readonly string[];
-  readonly fareMin: number;
-  readonly fareMax: number;
 }
 
 interface TransitMapProps {
@@ -1307,9 +1304,6 @@ export function TransitMap({
         waypoints: tracedWaypoints,
         preSnappedCoordinates: bestCoordinates,
         snapToRoads: snapTraceToRoads,
-        vehicleModes: editableTransitLeg.vehicleModes,
-        fareMin: editableTransitLeg.fareMin,
-        fareMax: editableTransitLeg.fareMax,
       });
       setIsTracingRoute(false);
       setTracedWaypoints([]);

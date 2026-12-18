@@ -139,7 +139,7 @@ function isCorridor(corridor: unknown): boolean {
     )) &&
     typeof corridor.callout_label === "string" &&
     Array.isArray(corridor.vehicle_modes) &&
-    corridor.vehicle_modes.length > 0 &&
+    (corridor.vehicle_modes.length > 0 || corridor.verification_status === "community_traced") &&
     corridor.vehicle_modes.every(isNonBlankString) &&
     isRoutePath(corridor.coordinates) &&
     [

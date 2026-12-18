@@ -172,6 +172,7 @@ async def test_should_persist_custom_stop_trace_edit_and_optional_driver_callout
         if corr["slug"] == trace_body["corridor_slug"]
     )
     assert saved_corridor["verification_status"] == "community_traced"
+    assert saved_corridor["vehicle_modes"] == ["minibus"]
     assert saved_corridor["callout_label"] == "Drop at Omoku Roundabout"
     assert saved_corridor["peak_fare_max"] >= 1500
     primary_itinerary = route_resp.json()["itineraries"][0]
@@ -199,6 +200,14 @@ async def test_should_persist_custom_stop_trace_edit_and_optional_driver_callout
     assert relocate_resp.json()["coordinates"][-1] == [6.6625, 5.3512]
     assert relocate_resp.json()["destination_slug"] == "user-stop-omoku-park-5351200-6662500"
     assert relocate_resp.json()["corridor_slug"] != trace_body["corridor_slug"]
+    updated_pack = await api_client.get("/api/v1/packs/ng-nationwide/bundle")
+    relocated = next(
+        route
+        for route in updated_pack.json()["corridors"]
+        if route["slug"] == relocate_resp.json()["corridor_slug"]
+    )
+    assert relocated["vehicle_modes"] == []
+    assert relocated["peak_fare_max"] == 0
     ambiguous = await api_client.get(
         "/api/v1/routes/search", params={"origin": "Ahoada Market", "destination": "Omoku Park"}
     )
