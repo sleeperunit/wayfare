@@ -11,14 +11,13 @@ import {
   NIGERIA_STATES,
 } from "../packs/nigeria_states";
 import type { CompiledCityPack, ItineraryResult, StopZoneItem } from "../types";
-import { DissolveInput } from "./DissolveInput";
+import { Picker } from "./Picker";
 import { PlaceReport } from "./PlaceReport";
 import { matchesStateView, pinDetails, type MapStop } from "./transit_map_stops";
 import { useStreetLegs } from "./useStreetLegs";
 import {
   IconArrowRight,
-  IconCheck,
-  IconChevronDown,
+
   IconClose,
   IconLocate,
   IconMinus,
@@ -58,6 +57,13 @@ interface TransitMapProps {
 
 const PUBLIC_VECTOR_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 
+
+const REGION_OPTIONS = [
+  { code: "active", label: "Active Route", hint: "Centre the map on your trip", group: "Map views" },
+  { code: "nigeria", label: "All Nigeria", hint: "See stops across 36 states and the FCT", group: "Map views" },
+  { code: "rivers-abia", label: "PH – Aba – Umuahia", hint: "Follow the Port Harcourt to Umuahia corridor", group: "Map views" },
+  ...NIGERIA_STATES.map(({ code, label }) => ({ code, label, group: "States and FCT" })),
+];
 
 const MAJOR_HUB_SLUGS = new Set([
   ...NATIONWIDE_PRIMARY_HUB_SLUGS,
@@ -126,10 +132,7 @@ export function TransitMap({
 }: TransitMapProps) {
   const [viewMode, setViewMode] = useState<"schematic" | "vector">("schematic");
   const [regionFocus, setRegionFocus] = useState<MapRegionFocus>("active");
-  const [isRegionMenuOpen, setIsRegionMenuOpen] = useState(false);
-  const [regionFilter, setRegionFilter] = useState("");
-  const regionTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const regionMenuRef = useRef<HTMLDivElement | null>(null);
+
   // Resolve marker selections by slug so a refreshed itinerary cannot leave a stale pin in the card.
   const [inspection, setInspection] = useState<string | ReturnType<typeof pinDetails> | null>(null);
   const [isDesktopStage, setIsDesktopStage] = useState<boolean>(() =>
@@ -223,32 +226,6 @@ export function TransitMap({
     };
   }, []);
 
-  useEffect(() => {
-    if (!isRegionMenuOpen) {
-      return;
-    }
-    const handlePointerDown = (ptrEvt: PointerEvent): void => {
-      const target = ptrEvt.target as Node | null;
-      if (
-        target &&
-        !regionMenuRef.current?.contains(target) &&
-        !regionTriggerRef.current?.contains(target)
-      ) {
-        setIsRegionMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (keyEvt: KeyboardEvent): void => {
-      if (keyEvt.key === "Escape") {
-        setIsRegionMenuOpen(false);
-      }
-    };
-    window.addEventListener("pointerdown", handlePointerDown);
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("pointerdown", handlePointerDown);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isRegionMenuOpen]);
 
   const firstLeg = activeItinerary?.legs[0];
   const lastLeg = activeItinerary?.legs.at(-1);
@@ -1373,40 +1350,6 @@ export function TransitMap({
   const vbMinX = stageCenterX - vbWidth / 2 - camera.panX;
   const vbMinY = stageCenterY - vbHeight / 2 - camera.panY;
 
-  const activeRegionLabel = useMemo(() => {
-    if (displayRegion === "nigeria") return "All Nigeria";
-    if (displayRegion === "rivers-abia") return "PH - Aba - Umuahia";
-    return selectedState?.label ?? "Active Route";
-  }, [displayRegion, selectedState]);
-
-  const regionPresets = useMemo(
-    () => [
-      { code: "active", label: "Active Route", hint: "Follows your searched route" },
-      { code: "nigeria", label: "All Nigeria", hint: "36 states + FCT Abuja" },
-      { code: "rivers-abia", label: "PH - Aba - Umuahia", hint: "Regional corridor" },
-    ],
-    [],
-  );
-
-  const regionFilterNeedle = regionFilter.trim().toLowerCase();
-  const filteredPresets = useMemo(
-    () =>
-      regionFilterNeedle
-        ? regionPresets.filter(
-            (preset) =>
-              preset.label.toLowerCase().includes(regionFilterNeedle) ||
-              preset.hint.toLowerCase().includes(regionFilterNeedle),
-          )
-        : regionPresets,
-    [regionFilterNeedle, regionPresets],
-  );
-  const filteredStates = useMemo(
-    () =>
-      regionFilterNeedle
-        ? NIGERIA_STATES.filter((state) => state.label.toLowerCase().includes(regionFilterNeedle))
-        : NIGERIA_STATES,
-    [regionFilterNeedle],
-  );
 
   const showStreetMap = (): void => {
     setMapFailed(false);
@@ -1418,8 +1361,7 @@ export function TransitMap({
     onRegionChange?.(nextRegion);
     setInspection(null);
     setCamera({ zoom: 1, panX: 0, panY: 0 });
-    setIsRegionMenuOpen(false);
-    setRegionFilter("");
+
   };
 
   return (
@@ -1431,23 +1373,8 @@ export function TransitMap({
     >
       <div className="map-hud-top">
         <div className="hud-pill-group" role="group" aria-label="Choose state or area">
-          <button
-            ref={regionTriggerRef}
-            type="button"
-            className="region-picker-btn"
-            aria-haspopup="listbox"
-            aria-expanded={isRegionMenuOpen}
-            aria-label={`Map view: ${activeRegionLabel}. Choose state or area`}
-            onClick={() => setIsRegionMenuOpen((curr) => !curr)}
-            data-testid="region-focus-select"
-          >
-            <span className="region-picker-dot" aria-hidden="true" />
-            <span className="region-picker-label">{activeRegionLabel}</span>
-            <IconChevronDown
-              size={13}
-              className={`region-picker-chevron ${isRegionMenuOpen ? "is-open" : ""}`}
-            />
-          </button>
+          <Picker compact id="map-region" label="Map view" value={displayRegion} options={REGION_OPTIONS}
+            placeholder="Find a state or map view" onChange={selectRegionFocus} />
         </div>
 
         <div className="hud-pill-group" role="group" aria-label="Map style">
@@ -1508,85 +1435,6 @@ export function TransitMap({
         </div>
       </div>
 
-      {isRegionMenuOpen ? (
-        <div
-          ref={regionMenuRef}
-          className="region-picker-menu"
-          role="listbox"
-          aria-label="Choose Nigerian state or map view"
-          data-testid="region-picker-menu"
-        >
-          <div className="region-picker-search">
-            <DissolveInput
-              aria-label="Filter state or view"
-              clearLabel="Clear state filter"
-              value={regionFilter}
-              onValueChange={setRegionFilter}
-              placeholder="Filter state or view..."
-              autoFocus
-            />
-          </div>
-
-          <div className="region-picker-list">
-            {filteredPresets.length > 0 ? (
-              <>
-                <div className="suggestion-section-label">Map Views</div>
-                {filteredPresets.map((preset) => {
-                  const isSelected = displayRegion === preset.code;
-                  return (
-                    <button
-                      key={preset.code}
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      className={`region-picker-option ${isSelected ? "is-selected" : ""}`}
-                      onClick={() => selectRegionFocus(preset.code)}
-                      data-testid={`region-option-${preset.code}`}
-                    >
-                      <span className="region-option-main">
-                        <span className="region-option-title">{preset.label}</span>
-                        <span className="region-option-sub">{preset.hint}</span>
-                      </span>
-                      {isSelected ? (
-                        <IconCheck size={14} className="region-option-check" />
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </>
-            ) : null}
-
-            {filteredStates.length > 0 ? (
-              <>
-                <div className="suggestion-section-label">States &amp; FCT Abuja</div>
-                {filteredStates.map((state) => {
-                  const isSelected = regionFocus === state.code;
-                  return (
-                    <button
-                      key={state.code}
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      className={`region-picker-option ${isSelected ? "is-selected" : ""}`}
-                      onClick={() => selectRegionFocus(state.code)}
-                      data-testid={`region-option-${state.code}`}
-                    >
-                      <span className="region-option-title">{state.label}</span>
-                      {isSelected ? (
-                        <IconCheck size={14} className="region-option-check" />
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </>
-            ) : null}
-
-            {filteredPresets.length === 0 && filteredStates.length === 0 ? (
-              <div className="region-picker-empty">No matching state or view</div>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
 
       {viewMode === "vector" ? (
         !isOnline || mapFailed ? (

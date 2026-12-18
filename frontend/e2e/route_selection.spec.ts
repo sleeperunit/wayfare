@@ -118,7 +118,11 @@ test("downloads a state in Settings and uses it offline in route and fare sugges
   await page.goto("/");
   await page.getByTestId("open-preferences-btn").click();
   const settings = page.getByTestId("preferences-popover");
-  await settings.getByLabel("Offline places by state").selectOption("lagos");
+  await settings.getByRole("button", { name: /Offline places by state/ }).click();
+  const states = settings.getByRole("combobox", { name: "Find a state or the FCT" });
+  await states.fill("lag");
+  await states.press("Enter");
+  await expect(settings.getByRole("button", { name: /Offline places by state/ })).toContainText("Lagos");
   await settings.getByText("Download places").click();
   await expect(settings.getByText(/2 places saved.*Wayfare community/)).toBeVisible();
   await settings.getByRole("button", { name: "Close settings" }).click();

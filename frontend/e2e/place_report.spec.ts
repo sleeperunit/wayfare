@@ -39,6 +39,10 @@ test("a small screen keeps the report and retry reachable without registering an
   const dialog = page.getByRole("dialog", { name: "Suggest a place" });
   const submit = dialog.getByRole("button", { name: "Submit for review" });
   await dialog.getByLabel("Public place name").fill("Central Market");
+  const category = dialog.getByRole("button", { name: /Place category/ });
+  await category.tap();
+  await dialog.getByRole("option", { name: "Market" }).tap();
+  await expect(category).toContainText("Market");
   expect(requestKeys).toHaveLength(0);
   await submit.tap();
   await expect(dialog.getByRole("alert")).toBeVisible();

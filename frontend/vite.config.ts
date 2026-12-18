@@ -175,10 +175,10 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
       injectRegister: false,
       manifestFilename: "manifest.webmanifest",
       manifest: {
-        name: "Wayfare — Public Transit & Tfare Mapper",
+        name: "Wayfare — Routes and Fares in Nigeria",
         short_name: "Wayfare",
         description:
-          "Offline-first informal transit navigation and crowdsourced transport fare guide.",
+          "Find public transport routes across Nigeria, check fares shared by other riders, and save places to search offline.",
         theme_color: "#f5f0e5",
         background_color: "#f5f0e5",
         display: "standalone",

@@ -63,7 +63,8 @@ describe("street pin reports", () => {
     const { rerender } = openReport();
     changeName("  Ọjà Gate  ");
     fireEvent.change(screen.getByLabelText(/Local name/), { target: { value: "  Main Gate " } });
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "bus_stop" } });
+    fireEvent.click(screen.getByLabelText("Place category"));
+    fireEvent.click(screen.getByRole("option", { name: "Bus stop" }));
     submit();
     await screen.findByRole("alert");
     expect(screen.getByLabelText<HTMLInputElement>("Public place name").value).toBe("  Ọjà Gate  ");
@@ -133,7 +134,7 @@ describe("street pin reports", () => {
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true);
     expect(screen.getByLabelText<HTMLInputElement>("Public place name").disabled).toBe(true);
     expect(fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }))).toBe(false);
-    fireEvent.submit(screen.getByRole<HTMLSelectElement>("combobox").form!);
+    fireEvent.submit(screen.getByLabelText<HTMLButtonElement>("Place category").form!);
     pending.resolve(accepted());
     await screen.findByText("Place submitted for review.");
     expect(request).toHaveBeenCalledTimes(2);

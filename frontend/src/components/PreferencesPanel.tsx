@@ -26,8 +26,8 @@ export function PreferencesPanel(props: PreferencesPanelProps) {
       aria-labelledby="prefs-title"
       data-testid="preferences-popover"
     >
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <h2 id="prefs-title" style={{ fontSize: "1.12rem" }}>Settings</h2>
+      <header className="settings-header">
+        <h2 id="prefs-title">Settings</h2>
         <button
           type="button"
           className="btn btn-icon"
@@ -37,15 +37,23 @@ export function PreferencesPanel(props: PreferencesPanelProps) {
         >
           <IconClose size={18} />
         </button>
-      </div>
-      <p className="field-hint" style={{ marginTop: 0, marginBottom: "0.9rem" }}>
-        No account required. Changing these settings won&apos;t request your location.
-      </p>
-      <NotificationControls {...props} />
-      <SurveySchedule {...props} />
-      <OfflinePlaces />
+      </header>
+      <p className="field-hint">No account or location permission needed.</p>
+      <section className="settings-section">
+        <h3>Notifications and fare questions</h3>
+        <NotificationControls {...props} />
+        <SurveySchedule {...props} />
+      </section>
+      <RideReminders {...props} />
+      <section className="settings-section">
+        <h3>Offline access</h3>
+        <OfflinePlaces />
+        <button type="button" className="btn" onClick={() => void props.onSyncPacks()}>
+          Refresh Offline Routes
+        </button>
+      </section>
+      <ReportStatus outbox={props.outbox} />
       <CommuteZones {...props} />
-      <DeviceControls {...props} />
     </dialog>
   );
 }
@@ -56,7 +64,7 @@ function NotificationControls({
   const toggleLabel = preferences.isPushEnabled ? "Turn Off Notifications" : "Turn On Notifications";
   const isPaused = preferences.isSurveysPaused;
   return (
-    <div className="chip-row" style={{ marginBottom: "0.75rem" }}>
+    <div className="chip-row">
       <button
         type="button"
         className="btn btn-primary"
@@ -81,7 +89,7 @@ function NotificationControls({
 function SurveySchedule({ preferences, onUpdatePreferences }: SettingsProps) {
   return (
     <div className="field">
-      <label htmlFor="weekly-survey-cap" className="tabular-nums">
+      <label htmlFor="weekly-survey-cap" className="settings-limit tabular-nums">
         Max fare check-ins per week: <strong>{preferences.weeklySurveyCap}</strong>
       </label>
       <input
@@ -94,7 +102,6 @@ function SurveySchedule({ preferences, onUpdatePreferences }: SettingsProps) {
           ...preferences, weeklySurveyCap: currentTarget.valueAsNumber,
         })}
       />
-
     </div>
   );
 }
@@ -109,12 +116,10 @@ function CommuteZones({ preferences, onUpdatePreferences }: SettingsProps) {
   };
 
   return (
-    <div className="field" role="group" aria-labelledby="commute-zones-title">
-      <label id="commute-zones-title">Areas You Travel Often</label>
-      <span className="field-hint">
-        Pick areas where you don&apos;t mind answering quick fare questions from other riders.
-      </span>
-      <div className="chip-row" style={{ marginTop: "0.25rem" }}>
+    <section className="settings-section" role="group" aria-labelledby="commute-zones-title">
+      <h3 id="commute-zones-title">Areas You Travel Often</h3>
+      <p className="field-hint">Choose where you can answer other riders’ fare questions.</p>
+      <div className="chip-row">
         {NATIONWIDE_COMMUTE_ZONES.map((zone) => (
           <button
             key={zone.slug}
@@ -127,45 +132,44 @@ function CommuteZones({ preferences, onUpdatePreferences }: SettingsProps) {
           </button>
         ))}
       </div>
-    </div>
+    </section>
   );
 }
 
-function DeviceControls({
-  preferences, onUpdatePreferences, onSyncPacks, onSimulateMotion, outbox,
-}: PreferencesPanelProps) {
+function RideReminders({
+  preferences, onUpdatePreferences, onSimulateMotion,
+}: SettingsProps & Pick<PreferencesPanelProps, "onSimulateMotion">) {
   const isPaused = preferences.isMotionPulsePaused;
   return (
-    <div
-      className="chip-row"
-      style={{ paddingTop: "0.75rem", borderTop: "1px solid var(--border-hairline)" }}
-    >
-      <button
-        type="button"
-        className="btn"
-        onClick={() => void onUpdatePreferences({ ...preferences, isMotionPulsePaused: !isPaused })}
-      >
-        {isPaused ? "Resume Motion Reminder" : "Pause Motion Reminder"}
-      </button>
-      <button
-        type="button"
-        className="btn"
-        onClick={onSimulateMotion}
-        data-testid="simulate-motion-btn"
-      >
-        Test Ride Detection
-      </button>
-      <button type="button" className="btn" onClick={() => void onSyncPacks()}>
-        Refresh Offline Routes
-      </button>
-      <ReportStatus outbox={outbox} />
-    </div>
+    <section className="settings-section">
+      <h3>Ride reminders</h3>
+      <p className="field-hint">See “On a ride?” when Wayfare detects a possible trip.</p>
+      <div className="chip-row">
+        <button
+          type="button"
+          className="btn"
+          onClick={() => void onUpdatePreferences({ ...preferences, isMotionPulsePaused: !isPaused })}
+        >
+          {isPaused ? "Resume Motion Reminder" : "Pause Motion Reminder"}
+        </button>
+        <button
+          type="button"
+          className="btn"
+          onClick={onSimulateMotion}
+          data-testid="simulate-motion-btn"
+        >
+          Test Ride Detection
+        </button>
+      </div>
+    </section>
   );
 }
 
 function ReportStatus({ outbox }: Pick<PreferencesPanelProps, "outbox">) {
+  if (!outbox.queuedCount && !outbox.rejected.length) return null;
   return (
-    <>
+    <section className="settings-section">
+      <h3>Unsent reports</h3>
       {outbox.queuedCount > 0 ? (
         <div className="chip-row">
           <span className="field-hint tabular-nums">{outbox.queuedCount} waiting to send</span>
@@ -179,14 +183,14 @@ function ReportStatus({ outbox }: Pick<PreferencesPanelProps, "outbox">) {
           <strong>Not sent: {report.label}</strong>
           <span className="field-hint">
             {report.rejectionStatus === 409
-              ? "This submission conflicts with an earlier answer or an expired question."
-              : "The server rejected this report. Check the details before submitting again."}
+              ? "This conflicts with an earlier answer or the question has expired."
+              : "The server rejected this report. Check the details and try again."}
           </span>
           <button type="button" className="btn" onClick={() => void outbox.dismissRejected(report)}>
             Discard saved copy
           </button>
         </div>
       ))}
-    </>
+    </section>
   );
 }

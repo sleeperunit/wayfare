@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { PLACE_REPORT_KINDS, submitPlaceReport, type PlaceReportInput } from "../api/client";
 import { normalizePlaceText } from "../domain/place_matching";
+import { Picker } from "./Picker";
 
 interface PlaceReportProps {
   readonly latitude: number;
@@ -9,6 +10,9 @@ interface PlaceReportProps {
 }
 
 const MAX_NAME_LENGTH = 128;
+const CATEGORIES = PLACE_REPORT_KINDS.map((code) => ({
+  code, label: code.charAt(0).toUpperCase() + code.slice(1).replaceAll("_", " "),
+}));
 
 export function PlaceReport(props: PlaceReportProps) {
   const [status, setStatus] = useState<"closed" | "editing" | "sent">("closed");
@@ -53,10 +57,10 @@ function ReportDialog(props: PlaceReportProps & {
       <form className="field place-report" autoComplete="off" onChange={() => setError("")} onSubmit={submit}>
         <h2 id="place-report-title">Suggest a place</h2>
         <span className="field-hint">
-          This pin ({latitude.toFixed(5)}, {longitude.toFixed(5)}) and its names may become public after review.
-          Don’t share private addresses or personal details.
+          After review, others may see this name and pin ({latitude.toFixed(5)}, {longitude.toFixed(5)}).
+          Leave out home addresses and personal details.
         </span>
-        <ReportFields disabled={isSending} />
+        <ReportFields disabled={isSending} clearError={() => setError("")} />
         {!isOnline ? <span role="status">Reconnect to submit this place.</span> : null}
         {error ? <span role="alert">{error}</span> : null}
         <div className="chip-row">
@@ -107,7 +111,8 @@ function useReportSubmission({ latitude, longitude, isOnline }: PlaceReportProps
   return { submit, isSending, error, setError };
 }
 
-function ReportFields({ disabled }: { readonly disabled: boolean }) {
+function ReportFields({ disabled, clearError }: { readonly disabled: boolean; readonly clearError: () => void }) {
+  const [category, setCategory] = useState<string>(PLACE_REPORT_KINDS[0]);
   return (
     <>
       <label>
@@ -118,14 +123,12 @@ function ReportFields({ disabled }: { readonly disabled: boolean }) {
         Local name (optional)
         <input name="alias" maxLength={MAX_NAME_LENGTH} disabled={disabled} />
       </label>
-      <label>
-        Place category
-        <select name="kind" disabled={disabled}>
-          {PLACE_REPORT_KINDS.map((kind) => (
-            <option key={kind} value={kind}>{kind.replaceAll("_", " ")}</option>
-          ))}
-        </select>
-      </label>
+      <div className="category-field">
+        <label htmlFor="place-kind">Place category</label>
+        <Picker id="place-kind" label="Place category" placeholder="Find a category" options={CATEGORIES}
+          disabled={disabled} value={category} onChange={(code) => { setCategory(code); clearError(); }} />
+        <input type="hidden" name="kind" value={category} />
+      </div>
     </>
   );
 }

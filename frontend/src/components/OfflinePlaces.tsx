@@ -3,6 +3,7 @@ import { downloadStatePlaces, StaleDirectoryError } from "../api/place_directory
 import { placeCreditLabel } from "../domain/directory_places";
 import { NIGERIA_STATES } from "../packs/nigeria_states";
 import { listSavedDirectories, removeOfflinePlaces, type SavedDirectory } from "../storage/offline_places";
+import { Picker } from "./Picker";
 
 export function OfflinePlaces() {
   const [state, setState] = useState(NIGERIA_STATES[0]!.code);
@@ -13,24 +14,24 @@ export function OfflinePlaces() {
     <div className="field">
       <label htmlFor="offline-places-state">Offline places by state</label>
       <span className="field-hint">
-        Save place names and addresses for route and fare searches, not map tiles.
-        Online, Wayfare also asks Photon for sparse results using your query and selected region, not GPS.
+        Search places and addresses without data. Street maps still need a connection.
       </span>
-      <select id="offline-places-state" value={state} disabled={isBusy}
-        onChange={(event) => setState(event.currentTarget.value)}>
-        {NIGERIA_STATES.map(({ code, label }) => (
-          <option key={code} value={code}>
-            {label}{directories?.some((directory) => directory.state === code) ? " (saved)" : ""}
-          </option>
-        ))}
-      </select>
+      <Picker id="offline-places-state" label="Offline places by state" placeholder="Find a state or the FCT"
+        value={state} disabled={isBusy} onChange={setState}
+        options={NIGERIA_STATES.map(({ code, label }) => ({
+          code, label, badge: directories?.some((directory) => directory.state === code) ? "Saved" : undefined,
+        }))} />
       {saved ? <details className="field-hint place-credits">
         <summary>
           {saved.count.toLocaleString()} {saved.count === 1 ? "place" : "places"} saved · {placeCreditLabel(saved.attributions)}
         </summary>
         <ul>{saved.attributions.map((credit) => <li key={credit}>{credit}</li>)}</ul>
       </details> : null}
-      <a className="field-hint" href="/place-sources.html" target="_blank" rel="noreferrer">Place sources and licences</a>
+      <details className="field-hint place-credits">
+        <summary>How online search works</summary>
+        <p>When results are limited, Photon also searches using your words and selected region, not your GPS location.</p>
+        <a href="/place-sources.html" target="_blank" rel="noreferrer">Place sources and licences</a>
+      </details>
       <div className="chip-row">
         <button type="button" className="btn" disabled={isBusy || !navigator.onLine} onClick={download}>
           {saved ? "Refresh places" : "Download places"}

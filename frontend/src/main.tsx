@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Workbox } from "workbox-window";
 import { App } from "./App";
 import "./styles/app.css";
+import "./styles/picker.css";
 import { ensurePopoverPolyfillIfNeeded } from "./utils/form_aria_sync";
 
 ensurePopoverPolyfillIfNeeded();

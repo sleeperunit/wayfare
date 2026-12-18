@@ -74,7 +74,8 @@ describe("PreferencesPanel", () => {
     vi.stubGlobal("fetch", request);
     const { rerender } = await renderPanel(panelProps());
     expect(request).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText("Offline places by state"), { target: { value: "akwa-ibom" } });
+    fireEvent.click(screen.getByLabelText("Offline places by state"));
+    fireEvent.click(screen.getByRole("option", { name: "Akwa Ibom" }));
     fireEvent.click(screen.getByText("Download places"));
     await screen.findByText(/1 place.*Wayfare community/);
     expect(request.mock.calls[0]?.[0]).toContain("/places/offline?state=akwa-ibom&limit=1000");
@@ -92,6 +93,8 @@ describe("PreferencesPanel", () => {
 
 async function renderPanel(props: ReturnType<typeof panelProps>) {
   const panel = render(<PreferencesPanel {...props} />);
+  // jsdom does not implement showPopover on the settings dialog.
+  screen.getByTestId("preferences-popover").setAttribute("open", "");
   await waitFor(() => expect(screen.getByLabelText("Offline places by state").hasAttribute("disabled")).toBe(false));
   return panel;
 }
