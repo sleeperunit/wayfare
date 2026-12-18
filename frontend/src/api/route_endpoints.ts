@@ -57,12 +57,17 @@ async function resolvePin(
   if (pin || resolveStopMatches(stops, query).length) return { pin };
   const choice = `Choose a specific result for “${query.trim()}” or drop a pin on Street Map.`;
   const hasSuggestions = rankStopSuggestions(stops, query, 1).length > 0;
-  if (!navigator.onLine) return { pin: null, hint: hasSuggestions ? choice : "Go online to search for places outside saved stops." };
+
   try {
     const places = await searchNearbyMapPlaces(query, stops, signal, region);
-    const exact = places.filter((place) => normalizePlaceText(place.label) === normalizePlaceText(query));
+    const normalized = normalizePlaceText(query);
+    const exact = places.filter((place) => normalizePlaceText(place.label) === normalized ||
+      place.aliases?.some((alias) => normalizePlaceText(alias) === normalized));
     if (!hasSuggestions && exact.length === 1) return { pin: placePin(exact[0]!) };
-    return { pin: null, hint: places.length || hasSuggestions ? choice : `No match for “${query.trim()}”. Add the city or drop a pin.` };
+    if (places.length || hasSuggestions) return { pin: null, hint: choice };
+    const hint = navigator.onLine ? `No match for “${query.trim()}”. Add the city or drop a pin.`
+      : "No saved stop or place found. Go online or download places in Settings.";
+    return { pin: null, hint };
   } catch {
     return { pin: null, hint: "Map search unavailable. Retry or choose a saved stop." };
   }

@@ -1,16 +1,31 @@
+import { areNearbyPlaces, directoryContext, isNigerianPoint, type DirectoryPlace } from "../domain/directory_places";
 import { haversineDistanceMeters, MAX_PIN_WALK_METERS } from "../domain/offline_graph";
 import type { CustomEndpointPin } from "../domain/offline_router";
 import { normalizePlaceText } from "../domain/place_matching";
 import type { NigeriaStateMeta } from "../packs/nigeria_states";
+import { searchOfflinePlaces } from "../storage/offline_places";
 import type { StopZoneItem } from "../types";
+import { directorySearchUrl, parseDirectory, requestPlaceJson, SEARCH_LIMIT } from "./place_directory";
 
 export interface MapPlaceSuggestion {
   readonly id: string;
   readonly label: string;
+  readonly aliases?: readonly string[];
   readonly areaHint: string;
   readonly latitude: number;
   readonly longitude: number;
+  readonly attribution: string;
   readonly nearestStop: StopZoneItem | null;
+}
+
+interface Candidate extends Omit<MapPlaceSuggestion, "nearestStop"> {
+  readonly state?: string;
+}
+
+interface RankedCandidate {
+  readonly place: Candidate;
+  readonly names: readonly string[];
+  readonly score: number;
 }
 
 interface PhotonFeature {
@@ -22,28 +37,25 @@ interface PhotonFeature {
   };
 }
 
-type Place = Omit<MapPlaceSuggestion, "nearestStop">;
+export const OSM_CREDIT = "© OpenStreetMap contributors";
 const PHOTON_URL = import.meta.env.VITE_PHOTON_URL?.trim() || "https://photon.komoot.io/api/";
-const TIMEOUT_MS = 6_000;
+const MIN_DIRECTORY_MATCHES = 3;
+
 const CACHE_TTL_MS = 300_000;
 const MAX_QUERIES = 50;
-const CACHE = new Map<string, { expires: number; places: Place[] }>();
+const CACHE = new Map<string, { expires: number; places: Candidate[] }>();
 
 export async function searchNearbyMapPlaces(
   queryText: string, stops: readonly StopZoneItem[], signal?: AbortSignal, region?: NigeriaStateMeta,
+  isOnline = navigator.onLine,
 ): Promise<MapPlaceSuggestion[]> {
   const query = queryText.trim();
-  if (query.length < 3 || signal?.aborted) return [];
-  const url = new URL(PHOTON_URL, window.location.href);
-  url.searchParams.set("q", query);
-  url.searchParams.set("countrycode", "NG");
-  url.searchParams.set("limit", "10");
-  if (region) {
-    url.searchParams.set("lon", String(region.centerLon));
-    url.searchParams.set("lat", String(region.centerLat));
-    url.searchParams.set("zoom", "9");
-  }
-  const places = await lookup(url.href, query, signal);
+  if (query.length < 3 || signal?.aborted || !normalizePlaceText(query)) return [];
+  const saved = searchOfflinePlaces(query, region?.code, signal).then((places) => places.map(fromDirectory));
+  const places = isOnline && navigator.onLine
+    ? await onlinePlaces(query, saved, signal, region)
+    : rankPlaces(await saved, query, region);
+  signal?.throwIfAborted();
   return places.map((place) => ({ ...place, nearestStop: nearbyStop(place, stops) }));
 }
 
@@ -54,53 +66,98 @@ export function placePin(place: MapPlaceSuggestion): CustomEndpointPin {
   };
 }
 
-async function lookup(url: string, query: string, signal?: AbortSignal): Promise<Place[]> {
+async function onlinePlaces(
+  query: string, saved: Promise<Candidate[]>, signal?: AbortSignal, region?: NigeriaStateMeta,
+): Promise<Candidate[]> {
+  const [directory, local] = await Promise.allSettled([
+    lookup(directorySearchUrl(query, region), (payload) => parseDirectory(payload).map(fromDirectory), signal),
+    saved,
+  ]);
+  signal?.throwIfAborted();
+  const matches = rankPlaces([
+    ...(directory.status === "fulfilled" ? directory.value : []),
+    ...(local.status === "fulfilled" ? local.value : []),
+  ], query, region);
+  if (matches.length >= MIN_DIRECTORY_MATCHES || !navigator.onLine) return matches;
+  if (directory.status === "rejected" && directory.reason?.name === "AbortError") {
+    if (matches.length) return matches;
+    throw directory.reason;
+  }
+  try {
+    const fallback = await lookup(photonUrl(query, region), parsePhoton, signal);
+    return rankPlaces([...matches, ...fallback], query, region);
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (matches.length || directory.status === "fulfilled") return matches;
+    throw error;
+  }
+}
+
+async function lookup(
+  url: string, parse: (payload: unknown) => Candidate[], signal?: AbortSignal,
+): Promise<Candidate[]> {
   const cached = CACHE.get(url);
   if (cached && cached.expires > Date.now()) return cached.places;
-  const controller = new AbortController();
-  const cancel = (): void => controller.abort();
-  signal?.addEventListener("abort", cancel, { once: true });
-  const deadline = globalThis.setTimeout(cancel, TIMEOUT_MS);
-  try {
-    const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) throw new Error("Map search unavailable");
-    const payload = await response.json() as { features?: PhotonFeature[] };
-    if (!Array.isArray(payload?.features)) throw new Error("Invalid map search response");
-    if (controller.signal.aborted) throw new Error("Map search interrupted");
-    const places = rankPlaces(payload.features, query);
-    if (CACHE.size >= MAX_QUERIES) CACHE.delete(CACHE.keys().next().value!);
-    CACHE.set(url, { expires: Date.now() + CACHE_TTL_MS, places });
-    return places;
-  } finally {
-    globalThis.clearTimeout(deadline);
-    signal?.removeEventListener("abort", cancel);
-  }
+  const places = parse(await requestPlaceJson(url, signal)).slice(0, SEARCH_LIMIT);
+  signal?.throwIfAborted();
+  if (CACHE.size >= MAX_QUERIES) CACHE.delete(CACHE.keys().next().value!);
+  CACHE.set(url, { expires: Date.now() + CACHE_TTL_MS, places });
+  return places;
 }
 
-function rankPlaces(features: PhotonFeature[], query: string): Place[] {
+function fromDirectory(place: DirectoryPlace): Candidate {
+  return {
+    id: place.id, label: place.name.trim(), aliases: place.aliases, state: place.state,
+    latitude: place.latitude, longitude: place.longitude, areaHint: directoryContext(place),
+    attribution: place.attribution.trim() || place.source,
+  };
+}
+
+function rankPlaces(candidates: Candidate[], query: string, region?: NigeriaStateMeta): Candidate[] {
   const needle = normalizePlaceText(query);
-  const places: Place[] = [];
-  for (const feature of features) {
-    const place = parsePlace(feature);
-    if (!place) continue;
-    const duplicate = places.some((prior) =>
-      normalizePlaceText(prior.label) === normalizePlaceText(place.label) &&
-      haversineDistanceMeters(prior.latitude, prior.longitude, place.latitude, place.longitude) <= 50,
-    );
-    if (!duplicate) places.push(place);
+  const ranked: RankedCandidate[] = [];
+  // Keep the directory's pin and credit when Photon or a saved copy describes the same branch.
+  for (const place of candidates) {
+    const names = [place.label, ...(place.aliases ?? [])].map(normalizePlaceText);
+    const tier = names.includes(needle) ? 3 : names.some((name) => name.startsWith(needle)) ? 2 : 1;
+    const score = 2 * tier + Number(!!region && place.state === region.code);
+    const candidate = { place, names, score };
+    if (!ranked.some((prior) => isDuplicate(prior, candidate))) ranked.push(candidate);
   }
-  // Keep Photon's location bias and prominence within each tier.
-  const exact = (place: Place) => Number(normalizePlaceText(place.label) === needle);
-  return places.sort((left, right) => exact(right) - exact(left));
+  return ranked.sort((left, right) => right.score - left.score).slice(0, SEARCH_LIMIT).map(({ place }) => place);
 }
 
-function parsePlace(feature: PhotonFeature): Place | null {
+function isDuplicate(prior: RankedCandidate, candidate: RankedCandidate): boolean {
+  if (prior.place.id === candidate.place.id) return true;
+  const sameName = prior.names.includes(candidate.names[0]!) || candidate.names.includes(prior.names[0]!);
+  return sameName && areNearbyPlaces(prior.place, candidate.place);
+}
+
+function photonUrl(query: string, region?: NigeriaStateMeta): string {
+  const url = new URL(PHOTON_URL, window.location.href);
+  url.searchParams.set("q", query);
+  url.searchParams.set("countrycode", "NG");
+  url.searchParams.set("limit", String(SEARCH_LIMIT));
+  if (region) {
+    url.searchParams.set("lon", String(region.centerLon));
+    url.searchParams.set("lat", String(region.centerLat));
+    url.searchParams.set("zoom", "9");
+  }
+  return url.href;
+}
+
+function parsePhoton(payload: unknown): Candidate[] {
+  const features = (payload as { features?: PhotonFeature[] } | null)?.features;
+  if (!Array.isArray(features)) throw new Error("Invalid map search response");
+  return features.map(parsePlace).filter((place) => place !== null);
+}
+
+function parsePlace(feature: PhotonFeature): Candidate | null {
   const props = feature?.properties;
   const coordinates = feature?.geometry?.coordinates;
   if (props?.countrycode?.toUpperCase() !== "NG" || !Array.isArray(coordinates)) return null;
   const [longitude, latitude] = coordinates;
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
-  if (latitude < 4 || latitude > 14 || longitude < 2.5 || longitude > 15) return null;
+  if (!isNigerianPoint(latitude, longitude)) return null;
   const address = [props.housenumber, props.street].filter(Boolean).join(" ");
   const label = (props.name || address).trim();
   if (!label) return null;
@@ -111,11 +168,11 @@ function parsePlace(feature: PhotonFeature): Place | null {
   const areaHint = [kind === "yes" ? null : kind, context || "Nigeria"].filter(Boolean).join(" · ");
   return {
     id: `photon-${props.osm_type}-${props.osm_id}-${latitude}-${longitude}`,
-    label, areaHint, latitude, longitude,
+    label, areaHint, latitude, longitude, attribution: OSM_CREDIT,
   };
 }
 
-function nearbyStop(place: Place, stops: readonly StopZoneItem[]): StopZoneItem | null {
+function nearbyStop(place: Candidate, stops: readonly StopZoneItem[]): StopZoneItem | null {
   let nearestStop: StopZoneItem | null = null;
   let closest = MAX_PIN_WALK_METERS;
   for (const stop of stops) {

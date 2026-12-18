@@ -59,6 +59,8 @@ test.describe("Wayfare simplified spatial PWA flows", () => {
       }
       await route.fulfill({ status: 200, json: { has_push_subscription: false } });
     });
+    await page.route("**/api/v1/places/search?*", (route) => route.fulfill({ json: { places: [] } }));
+    await page.route("https://photon.komoot.io/api/**", (route) => route.fulfill({ json: { features: [] } }));
     await page.route("**/api/v1/packs", async (route) => {
       await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
     });
@@ -455,6 +457,9 @@ test.describe("Wayfare simplified spatial PWA flows", () => {
       }
       await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
     });
+
+    await page.route("**/api/v1/places/search?*", (route) => route.fulfill({ json: { places: [] } }));
+    await page.route("https://photon.komoot.io/api/**", (route) => route.fulfill({ json: { features: [] } }));
 
     const viewports = [
       { label: "narrow-mobile-320", width: 320, height: 568 },

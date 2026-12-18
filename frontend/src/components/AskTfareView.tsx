@@ -231,7 +231,8 @@ function EndpointInput({ field, setFocusedField, ...props }: RouteInputsProps & 
         required
         value={isOrigin ? props.originQuery : props.destinationQuery}
         onFocus={() => setFocusedField(field)}
-        onBlur={() => window.setTimeout(() => {
+        onBlur={({ currentTarget }) => window.setTimeout(() => {
+          if (document.activeElement === currentTarget) return;
           setFocusedField((current) => (current === field ? null : current));
         }, SUGGESTION_BLUR_DELAY_MS)}
         onKeyDown={(keyEvent) => {

@@ -3,14 +3,17 @@ import { expect, test } from "@playwright/test";
 const origin = "Oshodi Transport Interchange";
 const destination = "Ajah Roundabout (Lagos)";
 
+const marketGate = {
+  id: "gate-yaba", name: "Market Gate", kind: "entrance", state: "lagos", locality: "Yaba", address: "",
+  aliases: ["Market entrance"], latitude: 6.51, longitude: 3.38, source: "community", attribution: "Wayfare community",
+};
+
 test("distinguishes landmarks, keeps the chosen coordinates through swap and opens the same fare form", async ({ page }) => {
   await page.route("**/api/v1/**", (route) => route.fulfill({ json: [] }));
   await page.route("https://**/*", (route) => route.fulfill({ json: [] }));
-  await page.route("https://photon.komoot.io/api/**", (route) => route.fulfill({ json: {
-    features: [
-      { geometry: { coordinates: [3.38, 6.51] }, properties: { name: "Market Gate", district: "Yaba", state: "Lagos", countrycode: "NG" } },
-      { geometry: { coordinates: [7.42, 9.07] }, properties: { name: "Market Gate", district: "Jabi", state: "FCT", countrycode: "NG" } },
-    ],
+  await page.route("https://photon.komoot.io/api/**", (route) => route.fulfill({ json: { features: [] } }));
+  await page.route("**/api/v1/places/search?*", (route) => route.fulfill({ json: {
+    places: [marketGate, { ...marketGate, id: "gate-jabi", latitude: 9.07, longitude: 7.42, state: "fct", locality: "Jabi" }],
   } }));
   await page.goto("/");
   const from = page.locator("#route-origin");
@@ -19,7 +22,8 @@ test("distinguishes landmarks, keeps the chosen coordinates through swap and ope
   await expect(page.getByText(/Choose a specific result/)).toBeVisible();
   await expect(page.getByTestId("itinerary-card")).toHaveCount(0);
   await from.click();
-  await page.getByRole("option", { name: /Market Gate Jabi, FCT/ }).click();
+  await expect(page.getByText(/Map places.*Wayfare community/)).toBeVisible();
+  await page.getByRole("option", { name: /Market Gate .*Jabi, FCT/ }).click();
   await expect(page.getByTestId("itinerary-card")).toContainText("Estimated route");
   await page.getByTestId("swap-route-btn").click();
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("wayfare-last-route")!));
@@ -27,8 +31,42 @@ test("distinguishes landmarks, keeps the chosen coordinates through swap and ope
   await page.getByTestId("set-route-fare-btn").click();
   await expect(page.locator("#trip-destination")).toHaveValue("Market Gate");
   await page.locator("#trip-origin").fill("Market Gate");
-  await page.getByRole("option", { name: /Market Gate Yaba, Lagos/ }).click();
+  await page.getByRole("option", { name: /Market Gate .*Yaba, Lagos/ }).click();
   await expect(page.locator("#trip-origin")).toHaveValue("Market Gate");
+});
+
+test("downloads a state in Settings and uses it offline in route and fare suggestions", async ({ page, context }) => {
+  const searches: string[] = [];
+  await page.route("https://**/*", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/v1/**", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/v1/places/offline?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    expect(params.get("state")).toBe("lagos");
+    expect(params.get("limit")).toBe("1000");
+    const result = params.get("after") === "opaque+/="
+      ? { places: [marketGate], next_cursor: null }
+      : { places: [{ ...marketGate, id: "pier", name: "Quay", aliases: [] }], next_cursor: "opaque+/=" };
+    return route.fulfill({ json: result });
+  });
+  await page.goto("/");
+  await page.getByTestId("open-preferences-btn").click();
+  const settings = page.getByTestId("preferences-popover");
+  await settings.getByLabel("Offline places by state").selectOption("lagos");
+  await settings.getByText("Download places").click();
+  await expect(settings.getByText(/2 places saved.*Wayfare community/)).toBeVisible();
+  await settings.getByRole("button", { name: "Close settings" }).click();
+  page.on("request", (request) => {
+    if (/places\/search|photon\.komoot/.test(request.url())) searches.push(request.url());
+  });
+  await context.setOffline(true);
+  await page.locator("#route-origin").fill("Market entrance");
+  await page.getByRole("option", { name: /Market Gate .*Yaba/ }).click();
+  await page.getByTestId("set-route-fare-btn").click();
+  await expect(page.locator("#trip-origin")).toHaveValue("Market Gate");
+  await page.locator("#trip-destination").fill("Qua");
+  await page.getByRole("option", { name: /Quay .*Yaba/ }).click();
+  await expect(page.locator("#trip-destination")).toHaveValue("Quay");
+  expect(searches).toEqual([]);
 });
 
 test("keeps the rider's search and fare actions together through a delayed startup sync", async ({ page }) => {
@@ -39,6 +77,7 @@ test("keeps the rider's search and fare actions together through a delayed start
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    if (path.endsWith("/places/search")) return route.fulfill({ json: { places: [] } });
     if (path.endsWith("/packs")) await delayedCatalog;
     if (path.endsWith("/devices/register")) return route.fulfill({ json: { device_id: deviceId } });
     if (path.endsWith("/devices/presence")) return route.fulfill({ json: { has_push_subscription: false } });
@@ -51,6 +90,7 @@ test("keeps the rider's search and fare actions together through a delayed start
     }
     return route.fulfill({ json: [] });
   });
+  await page.route("https://photon.komoot.io/api/**", (route) => route.fulfill({ json: { features: [] } }));
   const catalog = page.waitForRequest("**/api/v1/packs");
   await page.goto("/");
   await catalog;

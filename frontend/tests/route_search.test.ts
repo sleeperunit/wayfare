@@ -70,9 +70,11 @@ describe("route selection", () => {
       if (url.endsWith("/trace-preview")) {
         return Response.json({ coordinates: road, snapped_to_roads: true });
       }
-      return Response.json({ features: [{
-        geometry: { coordinates: start }, properties: { name: origin, state: "Abia", countrycode: "NG" },
+      if (url.includes("/places/search?")) return Response.json({ places: [{
+        id: "agbama", name: origin, aliases: [], kind: "landmark", state: "abia", locality: "Umuahia",
+        longitude: start[0], latitude: start[1], address: "", source: "community", attribution: "Wayfare community",
       }] });
+      return Response.json({ features: [] });
     });
     vi.stubGlobal("fetch", request);
     const { result } = renderHook(() => useRouteSearch(BUNDLED_CITY_PACKS, stops));

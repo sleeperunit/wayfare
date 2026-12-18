@@ -556,12 +556,12 @@ export function AssistiveOrb({
               minLength={2}
               value={originLabel}
               onFocus={() => setFocusedStopField("origin")}
-              onBlur={(blurEvent) => {
-                syncFieldAriaValidity(blurEvent.currentTarget);
-                window.setTimeout(
-                  () => setFocusedStopField((curr) => (curr === "origin" ? null : curr)),
-                  150,
-                );
+              onBlur={({ currentTarget }) => {
+                syncFieldAriaValidity(currentTarget);
+                window.setTimeout(() => {
+                  if (document.activeElement === currentTarget) return;
+                  setFocusedStopField((curr) => (curr === "origin" ? null : curr));
+                }, 150);
               }}
               onValueChange={(nextText) => {
                 setFocusedStopField("origin");
@@ -600,12 +600,12 @@ export function AssistiveOrb({
               minLength={2}
               value={destinationLabel}
               onFocus={() => setFocusedStopField("destination")}
-              onBlur={(blurEvent) => {
-                syncFieldAriaValidity(blurEvent.currentTarget);
-                window.setTimeout(
-                  () => setFocusedStopField((curr) => (curr === "destination" ? null : curr)),
-                  150,
-                );
+              onBlur={({ currentTarget }) => {
+                syncFieldAriaValidity(currentTarget);
+                window.setTimeout(() => {
+                  if (document.activeElement === currentTarget) return;
+                  setFocusedStopField((curr) => (curr === "destination" ? null : curr));
+                }, 150);
               }}
               onValueChange={(nextText) => {
                 setFocusedStopField("destination");

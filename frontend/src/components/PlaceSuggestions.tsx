@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { placePin, searchNearbyMapPlaces, type MapPlaceSuggestion } from "../api/geocoder";
+import { OSM_CREDIT, placePin, searchNearbyMapPlaces, type MapPlaceSuggestion } from "../api/geocoder";
+import { areNearbyPlaces } from "../domain/directory_places";
 import type { CustomEndpointPin } from "../domain/offline_router";
 import { normalizePlaceText, resolveStopMatches } from "../domain/place_matching";
 import { filterRankedStopSuggestions, type NigeriaStateMeta } from "../packs/nigeria_states";
@@ -20,21 +21,24 @@ const MAP_DEBOUNCE_MS = 400;
 export function PlaceSuggestions({ query, stops, isOnline, region, floatingLabel, onPick }: SuggestionProps) {
   const trimmed = query.trim();
   const matches = useMemo(() => filterRankedStopSuggestions(stops, trimmed), [stops, trimmed]);
-  const lookup = useMapPlaces(isOnline && trimmed.length >= 3 ? trimmed : "", stops, region);
+  const lookup = useMapPlaces(trimmed.length >= 3 ? trimmed : "", stops, isOnline, region);
   const exact = resolveStopMatches(stops, trimmed)[0];
   const local = <StopOptions stops={stops} matches={matches} onPick={onPick} isPopular={!trimmed} />;
-  const showMapFirst = !exact && !!lookup?.places.length;
+  const places = lookup?.places.filter((place) => !matches.some((stop) =>
+    normalizePlaceText(stop.name) === normalizePlaceText(place.label) && areNearbyPlaces(stop, place),
+  ));
+  const showMapFirst = !exact && !!places?.length;
   if (!matches.length && trimmed.length < 3) return null;
   return (
     <div className={`suggestions-menu${floatingLabel ? " is-floating" : ""}`} role="listbox"
       aria-label={floatingLabel ?? "Matching stops and map places"}>
       {!showMapFirst && local}
-      {!lookup ? <div className="field-hint">Checking map for places in Nigeria...</div> : null}
+      {!lookup ? <div className="field-hint">{isOnline ? "Checking map for places in Nigeria..." : "Checking saved places..."}</div> : null}
       {lookup?.failed ? <div className="field-hint">Map search unavailable. Try again or choose a saved stop.</div> : null}
-      {lookup?.places.length ? <MapOptions places={lookup.places} onPick={onPick} /> : null}
+      {places?.length ? <MapOptions places={places} onPick={onPick} /> : null}
       {showMapFirst && local}
       {!matches.length && lookup && !lookup.failed && !lookup.places.length ? (
-        <div className="field-hint">{isOnline ? "No places found. Add the city or tap Street Map to drop a pin." : "No saved stop found. Go online to search the map."}</div>
+        <div className="field-hint">{isOnline ? "No places found. Add the city or tap Street Map to drop a pin." : "No saved stop or place found. Go online or download places in Settings."}</div>
       ) : null}
     </div>
   );
@@ -66,8 +70,13 @@ function StopOptions({ stops, matches, onPick, isPopular }: Pick<SuggestionProps
 function MapOptions({ places, onPick }: Pick<SuggestionProps, "onPick"> & {
   readonly places: readonly MapPlaceSuggestion[];
 }) {
+  const credits = [...new Set(places.map((place) => place.attribution))];
   return <>
-    <div className="suggestion-section-label">Map places · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a></div>
+    <div className="suggestion-section-label">Map places
+      {credits.map((credit) => <span key={credit}> · {credit === OSM_CREDIT
+        ? <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">{credit}</a>
+        : credit}</span>)}
+    </div>
     {places.map((place) => {
       const duplicated = places.some((other) => other !== place && other.areaHint === place.areaHint &&
         normalizePlaceText(other.label) === normalizePlaceText(place.label));
@@ -87,8 +96,8 @@ function MapOptions({ places, onPick }: Pick<SuggestionProps, "onPick"> & {
   </>;
 }
 
-function useMapPlaces(query: string, stops: readonly StopZoneItem[], region?: NigeriaStateMeta) {
-  const lookup = useMemo(() => ({ query, stops, region }), [query, stops, region]);
+function useMapPlaces(query: string, stops: readonly StopZoneItem[], isOnline: boolean, region?: NigeriaStateMeta) {
+  const lookup = useMemo(() => ({ query, stops, region, isOnline }), [query, stops, region, isOnline]);
   const [result, setResult] = useState<{
     lookup: typeof lookup; places: readonly MapPlaceSuggestion[]; failed: boolean;
   } | null>(null);
@@ -100,9 +109,9 @@ function useMapPlaces(query: string, stops: readonly StopZoneItem[], region?: Ni
       if (!controller.signal.aborted) setResult({ lookup, places, failed });
     };
     const debounce = window.setTimeout(() => {
-      void searchNearbyMapPlaces(lookup.query, lookup.stops, controller.signal, lookup.region)
+      void searchNearbyMapPlaces(lookup.query, lookup.stops, controller.signal, lookup.region, lookup.isOnline)
         .then((places) => finish(places, false), () => finish([], true));
-    }, MAP_DEBOUNCE_MS);
+    }, lookup.isOnline ? MAP_DEBOUNCE_MS : 0);
     return () => {
       controller.abort();
       window.clearTimeout(debounce);

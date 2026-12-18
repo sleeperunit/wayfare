@@ -252,6 +252,20 @@ describe("route endpoints", () => {
     expect(screen.getByRole("option", { name: /Junction Market Port Harcourt/ })).toBeTruthy();
   });
 
+  it("keeps the saved stop and a distant namesake, but not a duplicate at the same junction", async () => {
+    vi.useFakeTimers();
+    const props = viewProps();
+    vi.spyOn(geocoder, "searchNearbyMapPlaces").mockResolvedValue([
+      mapPlace(park.name), { ...mapPlace(park.name), id: "other", longitude: 7.38, areaHint: "Aba, Abia", nearestStop: null },
+    ]);
+    render(<AskTfareView {...props} originQuery={park.name} />);
+    fireEvent.focus(screen.getByLabelText("From"));
+    await advanceLookup();
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("option", { name: /Aba, Abia/ }));
+    expect(props.onOriginChange).toHaveBeenCalledWith(park.name, expect.objectContaining({ longitude: 7.38, nearestStopSlug: "" }));
+  });
+
   it("clears map matches during debounce and ignores a late response after a newer selection", async () => {
     vi.useFakeTimers();
     const props = { ...viewProps(), searchStatus: "editing" as const };
@@ -317,7 +331,7 @@ function expectNoRouteActions(): void {
 function mapPlace(label: string): geocoder.MapPlaceSuggestion {
   return {
     id: label, label, areaHint: park.zone_name, latitude: park.latitude, longitude: park.longitude,
-    nearestStop: park,
+    nearestStop: park, attribution: "Wayfare community",
   };
 }
 

@@ -2,6 +2,7 @@ import { NATIONWIDE_COMMUTE_ZONES } from "../packs/nigeria_states";
 import type { UserPreferences } from "../types";
 import type { useOfflineOutbox } from "../useOfflineOutbox";
 import { IconClose } from "./Icons";
+import { OfflinePlaces } from "./OfflinePlaces";
 
 interface PreferencesPanelProps {
   readonly preferences: UserPreferences;
@@ -42,6 +43,7 @@ export function PreferencesPanel(props: PreferencesPanelProps) {
       </p>
       <NotificationControls {...props} />
       <SurveySchedule {...props} />
+      <OfflinePlaces />
       <CommuteZones {...props} />
       <DeviceControls {...props} />
     </dialog>
