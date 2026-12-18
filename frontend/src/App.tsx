@@ -16,7 +16,7 @@ import {
   type TripSubmitInput,
 } from "./api/client";
 import { getOrCreateAnonymousIdentity } from "./storage/anonymous_identity";
-import { searchNearbyMapPlaces } from "./api/geocoder";
+import { NIGERIA_STATES } from "./packs/nigeria_states";
 import { snapWaypointsToStreets } from "./api/road_snapper";
 import { triggerSimulatedMotion, WebDeviceBridge } from "./bridge/web_device_bridge";
 import { AskTfareView } from "./components/AskTfareView";
@@ -36,7 +36,6 @@ import { PreferencesPanel } from "./components/PreferencesPanel";
 import { ToastRegion } from "./components/ToastRegion";
 import { type TracedRouteSavePayload, TransitMap } from "./components/TransitMap";
 import {
-  type CustomEndpointPin,
   haversineDistanceMeters,
   polylineDistanceMeters,
   resolveStopMatches,
@@ -199,7 +198,9 @@ export function App() {
   const activeCurrencySymbol = allPacks[0]?.currency_symbol ?? "₦";
   const activeCurrencyCode = allPacks[0]?.currency_code ?? "NGN";
 
-  const search = useRouteSearch(allPacks, visibleStops);
+  const [regionCode, setRegionCode] = useState("active");
+  const region = NIGERIA_STATES.find((state) => state.code === regionCode);
+  const search = useRouteSearch(allPacks, visibleStops, region);
   const { originQuery, destinationQuery, originPin, destinationPin } = search.route;
   const activeItinerary = search.itinerary;
 
@@ -473,83 +474,6 @@ export function App() {
     [visibleStops],
   );
 
-  const resolveOrSynthesizeEndpointStop = useCallback(
-    async (
-      rawLabel: string,
-      activePin: CustomEndpointPin | null,
-      explicitCoords?: readonly [number, number] | null,
-    ): Promise<StopZoneItem | undefined> => {
-      const matched = resolveStopMatches(visibleStops, rawLabel, 1)[0];
-      if (matched) {
-        if (!explicitCoords) {
-          return matched;
-        }
-        const offsetMeters = haversineDistanceMeters(
-          explicitCoords[1],
-          explicitCoords[0],
-          matched.latitude,
-          matched.longitude,
-        );
-        if (
-          matched.name.trim().toLowerCase() === rawLabel.trim().toLowerCase() ||
-          offsetMeters <= 2_200
-        ) {
-          return matched;
-        }
-      }
-      const cleanLabel = rawLabel.trim();
-      const slugBase = cleanLabel
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+|-+$/g, "")
-        .slice(0, 48);
-      if (explicitCoords) {
-        return {
-          slug: `user-stop-${slugBase || "place"}`,
-          name: cleanLabel,
-          aliases: [cleanLabel.toLowerCase()],
-          zone_name: "Community Stop",
-          boarding_hint: `Board along main road at ${cleanLabel}`,
-          latitude: explicitCoords[1],
-          longitude: explicitCoords[0],
-          pack_id: "ng-nationwide",
-        };
-      }
-      if (activePin && activePin.label.trim().toLowerCase() === cleanLabel.toLowerCase()) {
-        return {
-          slug: `user-stop-${slugBase || "origin"}`,
-          name: cleanLabel,
-          aliases: [cleanLabel.toLowerCase()],
-          zone_name: "Community Stop",
-          boarding_hint: `Board along main road at ${cleanLabel}`,
-          latitude: activePin.latitude,
-          longitude: activePin.longitude,
-          pack_id: "ng-nationwide",
-        };
-      }
-      if (navigator.onLine && cleanLabel.length >= 3) {
-        const geocoded = await searchNearbyMapPlaces(cleanLabel, visibleStops);
-        if (geocoded[0]) {
-          if (geocoded[0].distanceToStopMeters < 220) {
-            return geocoded[0].nearestStop;
-          }
-          return {
-            slug: `user-stop-${slugBase || "place"}`,
-            name: cleanLabel,
-            aliases: [cleanLabel.toLowerCase(), geocoded[0].label.toLowerCase()],
-            zone_name: geocoded[0].areaHint || "Community Stop",
-            boarding_hint: `Board along main road at ${cleanLabel}`,
-            latitude: geocoded[0].latitude,
-            longitude: geocoded[0].longitude,
-            pack_id: "ng-nationwide",
-          };
-        }
-      }
-      return undefined;
-    },
-    [visibleStops],
-  );
-
   const handleSubmitTrip = async (payload: TripSubmitInput): Promise<void> => {
     const explicitOrigCoords =
       payload.origin_longitude !== undefined && payload.origin_latitude !== undefined
@@ -559,14 +483,8 @@ export function App() {
       payload.destination_longitude !== undefined && payload.destination_latitude !== undefined
         ? ([payload.destination_longitude, payload.destination_latitude] as const)
         : null;
-    const [resolvedOrig, resolvedDest] = await Promise.all([
-      resolveOrSynthesizeEndpointStop(payload.origin_label, originPin, explicitOrigCoords),
-      resolveOrSynthesizeEndpointStop(
-        payload.destination_label,
-        destinationPin,
-        explicitDestCoords,
-      ),
-    ]);
+    const resolvedOrig = resolveReportStop(visibleStops, payload.origin_label, explicitOrigCoords);
+    const resolvedDest = resolveReportStop(visibleStops, payload.destination_label, explicitDestCoords);
     const enrichedPayload: TripSubmitInput = {
       ...payload,
       origin_longitude: payload.origin_longitude ?? resolvedOrig?.longitude,
@@ -601,7 +519,11 @@ export function App() {
     }));
     if (!submission.queuedOffline && navigator.onLine) void refreshPacks().catch(() => false);
     if (search.isCurrent()) {
-      search.applyQuickRoute(payload.origin_label, payload.destination_label);
+      search.replaceRoute({
+        originQuery: resolvedOrig?.name ?? payload.origin_label,
+        destinationQuery: resolvedDest?.name ?? payload.destination_label,
+        originPin: selectedStopPin(resolvedOrig), destinationPin: selectedStopPin(resolvedDest),
+      });
       setDockState((current) => (current === "minimized" ? "default" : current));
     }
 
@@ -655,17 +577,8 @@ export function App() {
         serverDestSlug = saved.destination_slug;
         serverPackId = saved.pack_id;
 
-        if (
-          isValidDirectedCoords(
-            saved.coordinates,
-            payload.originCoords,
-            payload.destinationCoords,
-          )
-        ) {
-          const preferClientRoadSnap =
-            payload.snapToRoads &&
-            payload.preSnappedCoordinates.length > saved.coordinates.length + 2;
-          resolvedCoords = preferClientRoadSnap ? payload.preSnappedCoordinates : saved.coordinates;
+        if (isValidDirectedCoords(saved.coordinates, payload.originCoords, payload.destinationCoords)) {
+          resolvedCoords = saved.coordinates;
         }
         try {
           const seenRaw = window.sessionStorage.getItem(SEEN_ROUTE_UPDATES_KEY);
@@ -688,23 +601,14 @@ export function App() {
         serverOriginSlug,
         serverPackId,
       );
-    const rawDestStop =
+    const destStop =
       existingDest ??
       synthesizeCustomStopItem(
         payload.destinationLabel,
         payload.destinationCoords,
-        serverDestSlug,
+        visibleStops.some((stop) => stop.slug === serverDestSlug) ? null : serverDestSlug,
         serverPackId,
       );
-    const destStop =
-      payload.isDestinationEdited && isCommunityCustomStop(rawDestStop)
-        ? {
-            ...rawDestStop,
-            longitude: payload.destinationCoords[0],
-            latitude: payload.destinationCoords[1],
-          }
-        : rawDestStop;
-
     await updatePacks((current) => upsertCommunityTracedCorridor(current, {
       origStop,
       destStop,
@@ -716,11 +620,11 @@ export function App() {
       fareMax: payload.fareMax,
     }));
 
-    if (search.isCurrent() && (originPin || destinationPin)) {
+    if (search.isCurrent() && (originPin || destinationPin || payload.isDestinationEdited)) {
       search.replaceRoute({
         originQuery, destinationQuery,
-        originPin: originPin?.label === origStop.name ? null : originPin,
-        destinationPin: destinationPin?.label === destStop.name ? null : destinationPin,
+        originPin: originQuery === origStop.name ? selectedStopPin(origStop) : originPin,
+        destinationPin: destinationQuery === destStop.name ? selectedStopPin(destStop) : destinationPin,
       });
     }
 
@@ -1079,17 +983,15 @@ export function App() {
               setDockState((curr) => (curr === "expanded" ? "default" : curr));
             }
           }}
-          onPickOrigin={(stopName) => {
+          onRegionChange={setRegionCode}
+          onPickOrigin={(stopName, pin) => {
             setDockState((curr) => (curr === "minimized" ? "default" : curr));
-            search.changeOrigin(stopName, null, true);
+            search.changeOrigin(stopName, pin, true);
           }}
-          onPickDestination={(stopName) => {
+          onPickDestination={(stopName, pin) => {
             setDockState((curr) => (curr === "minimized" ? "default" : curr));
-            search.changeDestination(stopName, null, true);
+            search.changeDestination(stopName, pin, true);
           }}
-          onLocateNearestStop={(nearest) =>
-            pushToast(`Nearest stop: ${nearest.name} (${nearest.zone_name})`)
-          }
           onRequestLocation={() => bridge.requestCurrentLocation()}
           onLocationError={(message) => pushToast(message)}
           onSaveTracedRoute={handleSaveTracedRoute}
@@ -1192,6 +1094,8 @@ export function App() {
           ) : null}
 
           <AskTfareView
+            region={region}
+            searchHint={search.searchHint}
             stops={visibleStops}
             originQuery={originQuery}
             destinationQuery={destinationQuery}
@@ -1227,6 +1131,8 @@ export function App() {
       </main>
 
       <AssistiveOrb
+        region={region}
+        isOnline={isOnline}
         bridge={bridge}
         stops={visibleStops}
         currencySymbol={activeCurrencySymbol}
@@ -1265,30 +1171,28 @@ export function App() {
   );
 }
 
-function findNearbyOrExactStop(
-  stops: readonly StopZoneItem[],
-  slug: string,
-  label: string,
-  coords: readonly [number, number],
+function resolveReportStop(
+  stops: readonly StopZoneItem[], label: string, coords: readonly [number, number] | null,
 ): StopZoneItem | undefined {
-  const bySlug = stops.find((stop) => stop.slug === slug);
-  if (bySlug) {
-    return bySlug;
-  }
-  const candidate = resolveStopMatches(stops, label, 1)[0];
-  if (!candidate) {
-    return undefined;
-  }
-  if (candidate.name.trim().toLowerCase() === label.trim().toLowerCase()) {
-    return candidate;
-  }
-  const offsetMeters = haversineDistanceMeters(
-    coords[1],
-    coords[0],
-    candidate.latitude,
-    candidate.longitude,
+  if (!coords) return resolveStopMatches(stops, label)[0];
+  return findNearbyOrExactStop(stops, "", label, coords) ?? synthesizeCustomStopItem(label, coords);
+}
+
+function selectedStopPin(stop?: StopZoneItem) {
+  if (!stop) return null;
+  return {
+    label: stop.name, latitude: stop.latitude, longitude: stop.longitude,
+    nearestStopSlug: stop.slug, stopSlug: stop.slug,
+  };
+}
+
+function findNearbyOrExactStop(
+  stops: readonly StopZoneItem[], slug: string, label: string, coords: readonly [number, number],
+): StopZoneItem | undefined {
+  const nearby = stops.filter((stop) =>
+    haversineDistanceMeters(coords[1], coords[0], stop.latitude, stop.longitude) <= 25,
   );
-  return offsetMeters <= 2_200 ? candidate : undefined;
+  return nearby.find((stop) => stop.slug === slug) ?? resolveStopMatches(nearby, label)[0];
 }
 
 function synthesizeCustomStopItem(
@@ -1302,9 +1206,10 @@ function synthesizeCustomStopItem(
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 48);
+    .slice(0, 32);
+  const identity = [Math.round(coords[1] * 1e6), Math.round(coords[0] * 1e6)].join("-");
   return {
-    slug: preferredSlug || `user-stop-${slugTail || "place"}`,
+    slug: preferredSlug || `user-stop-${slugTail || "place"}-${identity}`,
     name: cleaned,
     aliases: [cleaned.toLowerCase()],
     zone_name: "Community Stop",
@@ -1327,12 +1232,12 @@ function isValidDirectedCoords(
   const last = coordinates[coordinates.length - 1]!;
   if (
     haversineDistanceMeters(expectedOriginCoords[1], expectedOriginCoords[0], first[1], first[0]) >
-    350
+    25
   ) {
     return false;
   }
   if (
-    haversineDistanceMeters(expectedDestCoords[1], expectedDestCoords[0], last[1], last[0]) > 350
+    haversineDistanceMeters(expectedDestCoords[1], expectedDestCoords[0], last[1], last[0]) > 25
   ) {
     return false;
   }

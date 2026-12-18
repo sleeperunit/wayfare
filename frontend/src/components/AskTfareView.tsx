@@ -1,14 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
-import {
-  formatNearestStopHint,
-  type MapPlaceSuggestion,
-  searchNearbyMapPlaces,
-} from "../api/geocoder";
+import { useState } from "react";
+import { PlaceSuggestions } from "./PlaceSuggestions";
+import type { NigeriaStateMeta } from "../packs/nigeria_states";
 import type { CustomEndpointPin } from "../domain/offline_router";
-import { filterRankedStopSuggestions } from "../packs/nigeria_states";
 import type { ItineraryResult, LiveQuestionState, StopZoneItem } from "../types";
 import { DissolveInput } from "./DissolveInput";
-import { IconArrowRight, IconLocate, IconSearch, IconSwap } from "./Icons";
+import { IconArrowRight, IconSearch, IconSwap } from "./Icons";
 import { LiveQuestionCard } from "./LiveQuestionCard";
 import { RouteSearchResult } from "./RouteSearchResult";
 
@@ -26,6 +22,8 @@ interface RouteSearchFormProps {
   readonly onApplyQuickRoute: (origin: string, destination: string) => void;
   readonly searchStatus: "editing" | "searching" | "complete";
   readonly isOnline: boolean;
+  readonly region?: NigeriaStateMeta;
+  readonly searchHint?: string;
 }
 
 interface AskTfareViewProps extends RouteSearchFormProps {
@@ -41,17 +39,6 @@ interface AskTfareViewProps extends RouteSearchFormProps {
   readonly onAnswerLiveQuestion: (question: LiveQuestionState) => void;
   readonly onDismissQuestion?: () => void;
 }
-
-interface SuggestionProps {
-  readonly stops: readonly StopZoneItem[];
-  readonly query: string;
-  readonly isOnline: boolean;
-  readonly onPick: (label: string, pin: CustomEndpointPin | null) => void;
-}
-
-const MIN_MAP_QUERY_LENGTH = 3;
-const LOCAL_MATCH_THRESHOLD = 3;
-const MAP_DEBOUNCE_MS = 280;
 
 const SUGGESTION_BLUR_DELAY_MS = 150;
 
@@ -163,6 +150,7 @@ function RouteSearchForm(props: RouteSearchFormProps) {
         focusedField={focusedField}
         setFocusedField={setFocusedField}
       />
+      {props.searchHint ? <div role="status" className="field-hint">{props.searchHint}</div> : null}
       <QuickRoutes onApplyQuickRoute={props.onApplyQuickRoute} />
       <button
         type="submit"
@@ -188,7 +176,7 @@ interface RouteInputsProps extends RouteSearchFormProps {
 function RouteInputs(props: RouteInputsProps) {
   const { focusedField, setFocusedField } = props;
   const isOrigin = focusedField === "origin";
-  const pickSuggestion: SuggestionProps["onPick"] = (label, pin) => {
+  const pickSuggestion = (label: string, pin: CustomEndpointPin | null) => {
     const changeEndpoint = isOrigin ? props.onOriginChange : props.onDestinationChange;
     changeEndpoint(label, pin);
     setFocusedField(null);
@@ -213,7 +201,8 @@ function RouteInputs(props: RouteInputsProps) {
         <SwapButton onSwap={() => { setFocusedField(null); props.onSwap(); }} />
       </div>
       {focusedField ? (
-        <RouteSuggestions
+        <PlaceSuggestions
+          region={props.region}
           key={focusedField}
           query={isOrigin ? props.originQuery : props.destinationQuery}
           stops={props.stops}
@@ -273,102 +262,6 @@ function SwapButton({ onSwap }: Pick<RouteSearchFormProps, "onSwap">) {
     >
       <IconSwap size={17} />
     </button>
-  );
-}
-
-function RouteSuggestions({ query, stops, isOnline, onPick }: SuggestionProps) {
-  const matchingStops = useMemo(() => filterRankedStopSuggestions(stops, query), [stops, query]);
-  const trimmed = query.trim();
-  const shouldCheckMap = isOnline && trimmed.length >= MIN_MAP_QUERY_LENGTH &&
-    matchingStops.length < LOCAL_MATCH_THRESHOLD &&
-    !stops.some((stop) => stop.name.toLowerCase() === trimmed.toLowerCase());
-  const places = useMapPlaces(shouldCheckMap ? trimmed : "", stops);
-  if (!matchingStops.length && places?.length === 0) return null;
-
-  return (
-    <div className="suggestions-menu" role="listbox" aria-label="Matching stops and map places">
-      {matchingStops.length > 0 ? (
-        <div className="suggestion-section-label">
-          {trimmed ? "Matching stops & parks" : "Popular stops across Nigeria"}
-        </div>
-      ) : null}
-      {matchingStops.map((stop) => (
-        <button
-          key={stop.slug}
-          type="button"
-          role="option"
-          className="suggestion-option"
-          onMouseDown={(mouseEvent) => mouseEvent.preventDefault()}
-          onClick={() => onPick(stop.name, null)}
-        >
-          <span className="suggestion-primary">{stop.name}</span>
-          <span className="suggestion-zone">{stop.zone_name}</span>
-        </button>
-      ))}
-      <MapPlaceOptions places={places} onPick={onPick} />
-    </div>
-  );
-}
-
-function useMapPlaces(query: string, stops: readonly StopZoneItem[]): readonly MapPlaceSuggestion[] | null {
-  const lookup = useMemo(() => ({ query, stops }), [query, stops]);
-  const [matches, setMatches] = useState<{
-    readonly lookup: typeof lookup;
-    readonly places: readonly MapPlaceSuggestion[];
-  } | null>(null);
-
-  useEffect(() => {
-    if (!lookup.query) return;
-    const controller = new AbortController();
-    const finish = (places: readonly MapPlaceSuggestion[]): void => {
-      if (!controller.signal.aborted) setMatches({ lookup, places });
-    };
-
-    const debounce = window.setTimeout(() => {
-      void searchNearbyMapPlaces(lookup.query, lookup.stops, controller.signal)
-        .then(finish, () => finish([]));
-    }, MAP_DEBOUNCE_MS);
-    return () => {
-      controller.abort();
-      window.clearTimeout(debounce);
-    };
-  }, [lookup]);
-
-  // Hide the previous matches even during the debounce, before the new effect runs.
-  if (!query) return [];
-  return matches?.lookup === lookup ? matches.places : null;
-}
-
-function MapPlaceOptions({ places, onPick }: Pick<SuggestionProps, "onPick"> & {
-  readonly places: readonly MapPlaceSuggestion[] | null;
-}) {
-  if (!places) return <div className="suggestion-section-label">Checking map for nearby places...</div>;
-  if (!places.length) return null;
-  return (
-    <>
-      <div className="suggestion-section-label">Map places near stops</div>
-      {places.map((place) => (
-        <button
-          key={place.id}
-          type="button"
-          role="option"
-          className="suggestion-option"
-          onMouseDown={(mouseEvent) => mouseEvent.preventDefault()}
-          onClick={() => onPick(place.label, {
-            label: place.label,
-            latitude: place.latitude,
-            longitude: place.longitude,
-            nearestStopSlug: place.nearestStop.slug,
-          })}
-        >
-          <span className="suggestion-primary-with-icon">
-            <IconLocate size={13} className="suggestion-place-icon" />
-            <span className="suggestion-primary">{place.label}</span>
-          </span>
-          <span className="suggestion-zone">{formatNearestStopHint(place)}</span>
-        </button>
-      ))}
-    </>
   );
 }
 

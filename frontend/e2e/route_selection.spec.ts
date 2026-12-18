@@ -3,6 +3,34 @@ import { expect, test } from "@playwright/test";
 const origin = "Oshodi Transport Interchange";
 const destination = "Ajah Roundabout (Lagos)";
 
+test("distinguishes landmarks, keeps the chosen coordinates through swap and opens the same fare form", async ({ page }) => {
+  await page.route("**/api/v1/**", (route) => route.fulfill({ json: [] }));
+  await page.route("https://**/*", (route) => route.fulfill({ json: [] }));
+  await page.route("https://photon.komoot.io/api/**", (route) => route.fulfill({ json: {
+    features: [
+      { geometry: { coordinates: [3.38, 6.51] }, properties: { name: "Market Gate", district: "Yaba", state: "Lagos", countrycode: "NG" } },
+      { geometry: { coordinates: [7.42, 9.07] }, properties: { name: "Market Gate", district: "Jabi", state: "FCT", countrycode: "NG" } },
+    ],
+  } }));
+  await page.goto("/");
+  const from = page.locator("#route-origin");
+  await from.fill("Market Gate");
+  await page.getByTestId("search-routes-btn").click();
+  await expect(page.getByText(/Choose a specific result/)).toBeVisible();
+  await expect(page.getByTestId("itinerary-card")).toHaveCount(0);
+  await from.click();
+  await page.getByRole("option", { name: /Market Gate Jabi, FCT/ }).click();
+  await expect(page.getByTestId("itinerary-card")).toContainText("Estimated route");
+  await page.getByTestId("swap-route-btn").click();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("wayfare-last-route")!));
+  expect(saved.destinationPin).toMatchObject({ label: "Market Gate", latitude: 9.07, longitude: 7.42 });
+  await page.getByTestId("set-route-fare-btn").click();
+  await expect(page.locator("#trip-destination")).toHaveValue("Market Gate");
+  await page.locator("#trip-origin").fill("Market Gate");
+  await page.getByRole("option", { name: /Market Gate Yaba, Lagos/ }).click();
+  await expect(page.locator("#trip-origin")).toHaveValue("Market Gate");
+});
+
 test("keeps the rider's search and fare actions together through a delayed startup sync", async ({ page }) => {
   let releaseCatalog!: () => void;
   const delayedCatalog = new Promise<void>((resolve) => { releaseCatalog = resolve; });

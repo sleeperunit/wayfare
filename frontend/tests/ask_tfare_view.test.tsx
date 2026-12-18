@@ -239,6 +239,19 @@ describe("route endpoints", () => {
     expect(props.onApplyQuickRoute).toHaveBeenCalledWith(park.name, "Waterlines Junction");
   });
 
+  it("shows online places alongside an exact stop and multiple local results", async () => {
+    vi.useFakeTimers();
+    const stops = [park, ...["East", "West", "North"].map((area) => ({
+      ...park, slug: `park-${area}`, name: `${park.name} ${area}`,
+    }))];
+    vi.spyOn(geocoder, "searchNearbyMapPlaces").mockResolvedValue([mapPlace("Rumuokoro Junction Market")]);
+    render(<AskTfareView {...viewProps()} stops={stops} originQuery={park.name} />);
+    fireEvent.focus(screen.getByLabelText("From"));
+    await advanceLookup();
+    expect(screen.getAllByRole("option")).toHaveLength(5);
+    expect(screen.getByRole("option", { name: /Junction Market Port Harcourt/ })).toBeTruthy();
+  });
+
   it("clears map matches during debounce and ignores a late response after a newer selection", async () => {
     vi.useFakeTimers();
     const props = { ...viewProps(), searchStatus: "editing" as const };

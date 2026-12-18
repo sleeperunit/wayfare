@@ -77,9 +77,9 @@ describe("route selection", () => {
       options.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
     }));
     vi.stubGlobal("fetch", request);
-    const matches = geocoder.searchNearbyMapPlaces(custom.label, stops);
+    const timeout = expect(geocoder.searchNearbyMapPlaces(custom.label, stops)).rejects.toMatchObject({ name: "AbortError" });
     await vi.advanceTimersToNextTimerAsync();
-    expect(await matches).toEqual([]);
+    await timeout;
     expect(request).toHaveBeenCalledTimes(1);
   });
 });

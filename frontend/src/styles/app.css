@@ -804,6 +804,26 @@ button:not(:disabled):active {
   white-space: nowrap;
 }
 
+.map-place-option {
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.18rem;
+}
+
+.map-place-option .suggestion-primary,
+.place-context {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.place-context {
+  padding-inline-start: 1.25rem;
+  font-size: 0.77rem;
+  line-height: 1.35;
+  color: var(--ink-muted);
+}
+
 /* Horizontal Swipeable Quick-Route Strip */
 .preset-strip {
   display: flex;

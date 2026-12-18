@@ -8,7 +8,7 @@ Built around community-contributed data and offline routing, Wayfare makes navig
 
 - **No Account Required**: Participate without registering or sharing personal information. Device-based ECDSA P-256 request signing, automatic identity recovery, and idempotent requests provide secure participation without conventional user accounts.
 
-- **Offline-First Route Discovery**: Bundled City Packs cover all 36 states and the FCT. Wayfare recommends one journey, distinguishing direct corridors, connections and estimated routes. A `+` after the price means some legs are unpriced. Online services add OpenStreetMap place lookup and OSRM road snapping.
+- **Offline-First Route Discovery**: Bundled City Packs contain selected transit hubs in all 36 states and the FCT, not a complete address directory. Offline searches use saved stop names and aliases. Online, select a landmark or street from the search results, or tap Street Map to drop a pin. A state choice biases searches without restricting them to that state. A `+` after the price means some legs are unpriced. OSRM road previews are driving estimates, not proof of a transit service or a pedestrian route.
 
 - **Interactive Route Mapping**: Switch between an offline schematic diagram and an online MapLibre street map. Edit routes, reposition stops, align paths with roads, and share route updates with nearby commuters.
 
@@ -116,6 +116,7 @@ docker compose up -d --build
 | `SURVEY_SCHEDULER_INTERVAL_SECONDS` | No | `1200` | Interval between background survey cycles |
 | `ROAD_ROUTING_ENABLED` | No | `true` | Enables server-side OSRM street snapping for traced routes |
 | `OSRM_BASE_URL` | No | `https://router.project-osrm.org` | OSRM HTTP routing base URL (point to self-hosted OSRM in high-volume prod) |
+| `VITE_PHOTON_URL` | No | `https://photon.komoot.io/api/` | Photon-compatible search endpoint. The [demo server](https://github.com/komoot/photon#demo-server) is for very occasional searches only. Use a managed or self-hosted instance for production. The browser sends typed search text and the selected state's center, not a GPS bias. |
 | `VITE_API_BASE_URL` | No | `""` | Frontend build-time API origin when hosting PWA and API on separate domains |
 | `VITE_GITHUB_REPO_URL` | No | `https://github.com/sleeperunit/wayfare` | Frontend build-time GitHub repository URL for the topbar link and star button |
 

@@ -3,13 +3,14 @@ import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import { snapWaypointsToStreets } from "../api/road_snapper";
 import type { GeoFix } from "../bridge/device_bridge";
 import { formatGeolocationError } from "../bridge/web_device_bridge";
-import { haversineDistanceMeters } from "../domain/offline_router";
+import type { CustomEndpointPin } from "../domain/offline_router";
 import {
   NATIONWIDE_PRIMARY_HUB_SLUGS,
   NIGERIA_STATES,
 } from "../packs/nigeria_states";
 import type { CompiledCityPack, ItineraryResult, StopZoneItem } from "../types";
 import { DissolveInput } from "./DissolveInput";
+import { matchesStateView, pinDetails, type MapStop } from "./transit_map_stops";
 import {
   IconArrowRight,
   IconCheck,
@@ -45,9 +46,10 @@ interface TransitMapProps {
   readonly isOnline: boolean;
   readonly isDockMinimized?: boolean;
   readonly onRequestMinimizeDock?: (reason: "trace" | "inspect") => void;
-  readonly onPickOrigin?: (stopName: string) => void;
-  readonly onPickDestination?: (stopName: string) => void;
-  readonly onLocateNearestStop?: (stop: StopZoneItem) => void;
+  readonly onRegionChange?: (code: string) => void;
+  readonly onPickOrigin?: (stopName: string, pin?: CustomEndpointPin) => void;
+  readonly onPickDestination?: (stopName: string, pin?: CustomEndpointPin) => void;
+
   readonly onRequestLocation?: () => Promise<GeoFix>;
   readonly onLocationError?: (message: string) => void;
   readonly onSaveTracedRoute?: (payload: TracedRouteSavePayload) => Promise<void>;
@@ -113,9 +115,9 @@ export function TransitMap({
   isOnline,
   isDockMinimized = false,
   onRequestMinimizeDock,
+  onRegionChange,
   onPickOrigin,
   onPickDestination,
-  onLocateNearestStop,
   onRequestLocation,
   onLocationError,
   onSaveTracedRoute,
@@ -126,7 +128,8 @@ export function TransitMap({
   const [regionFilter, setRegionFilter] = useState("");
   const regionTriggerRef = useRef<HTMLButtonElement | null>(null);
   const regionMenuRef = useRef<HTMLDivElement | null>(null);
-  const [inspectedStop, setInspectedStop] = useState<StopZoneItem | null>(null);
+  // Resolve marker selections by slug so a refreshed itinerary cannot leave a stale pin in the card.
+  const [inspection, setInspection] = useState<string | ReturnType<typeof pinDetails> | null>(null);
   const [isDesktopStage, setIsDesktopStage] = useState<boolean>(() =>
     typeof window !== "undefined" ? window.innerWidth >= 960 : true,
   );
@@ -245,14 +248,16 @@ export function TransitMap({
     };
   }, [isRegionMenuOpen]);
 
-  // Automatically focus camera on the active itinerary's region and reset diagram pan/zoom
+  const firstLeg = activeItinerary?.legs[0];
+  const lastLeg = activeItinerary?.legs.at(-1);
+  const routeKey = firstLeg && lastLeg
+    ? `${firstLeg.originSlug}:${firstLeg.coordinates[0]}:${lastLeg.destinationSlug}:${lastLeg.coordinates.at(-1)}`
+    : "";
   useEffect(() => {
+    if (!routeKey) return;
     setCamera({ zoom: 1, panX: 0, panY: 0 });
-    if (!activeItinerary || activeItinerary.legs.length === 0) {
-      return;
-    }
     setRegionFocus("active");
-  }, [activeItinerary]);
+  }, [routeKey]);
 
   const transitLegs = useMemo(
     () => (activeItinerary?.legs ?? []).filter((leg) => leg.legKind === "transit"),
@@ -276,12 +281,12 @@ export function TransitMap({
   }, [activeItinerary]);
 
   const allStops = useMemo(() => {
-    const unique = new Map<string, StopZoneItem>();
+    const unique = new Map<string, MapStop>();
     for (const pack of packs) {
       for (const stop of pack.stops) {
         const existing = unique.get(stop.slug);
         if (!existing) {
-          unique.set(stop.slug, { ...stop, pack_id: pack.pack_id });
+          unique.set(stop.slug, { ...stop, pack_id: stop.pack_id ?? pack.pack_id });
         } else {
           const mergedAliases = Array.from(new Set([...existing.aliases, ...stop.aliases]));
           unique.set(stop.slug, { ...existing, aliases: mergedAliases });
@@ -289,18 +294,14 @@ export function TransitMap({
       }
     }
     const legs = activeItinerary?.legs ?? [];
-    const firstLeg = legs[0];
-    const lastLeg = legs[legs.length - 1];
-    if (firstLeg && firstLeg.coordinates[0] && !unique.has(firstLeg.originSlug)) {
-      const [origLon, origLat] = firstLeg.coordinates[0];
+    if (
+      firstLeg?.coordinates[0] &&
+      (!unique.has(firstLeg.originSlug) || firstLeg.originSlug.startsWith("pin-orig-"))
+    ) {
       unique.set(firstLeg.originSlug, {
         slug: firstLeg.originSlug,
-        name: firstLeg.originName,
         aliases: [],
-        zone_name: "Pinned Start",
-        boarding_hint: firstLeg.boardingHint,
-        longitude: origLon,
-        latitude: origLat,
+        ...pinDetails(firstLeg.originName, "origin", ...firstLeg.coordinates[0]),
       });
     }
     for (const leg of legs) {
@@ -309,26 +310,60 @@ export function TransitMap({
       const draft = leg === editableTransitLeg && isTracingRoute ? editedDestCoord : null;
       const position = draft ?? leg.coordinates.at(-1);
       if (!position) continue;
-      const stop = unique.get(slug) ?? {
+      const stop = unique.get(slug);
+      if (leg === lastLeg && (!stop || slug.startsWith("pin-dest-"))) {
+        unique.set(slug, {
+          slug,
+          aliases: [],
+          ...pinDetails(leg.destinationName, "destination", ...position),
+        });
+        continue;
+      }
+      const marker = stop ?? {
         slug,
         name: leg.destinationName,
         aliases: [],
-        zone_name: leg === lastLeg ? "Pinned Destination" : "Transfer",
+        zone_name: "Transfer",
         boarding_hint: `Drop-off at ${leg.destinationName}`,
       };
-      unique.set(slug, { ...stop, longitude: position[0], latitude: position[1] });
+      unique.set(slug, { ...marker, longitude: position[0], latitude: position[1] });
     }
     return Array.from(unique.values());
-  }, [activeItinerary, activeStopRoles, editableTransitLeg, editedDestCoord, isTracingRoute, packs]);
+  }, [activeItinerary, activeStopRoles, editableTransitLeg, editedDestCoord, firstLeg, isTracingRoute, lastLeg, packs]);
 
-  const allStopsRef = useRef(allStops);
-  allStopsRef.current = allStops;
+  const selectedPoint = typeof inspection === "string" ? null : inspection;
+  const inspectedStop = typeof inspection === "string"
+    ? allStops.find((stop) => stop.slug === inspection)
+    : selectedPoint;
+
+  const inspect = (selection: NonNullable<typeof inspection>): void => {
+    setInspection(selection);
+    if (window.innerWidth < 960) onRequestMinimizeRef.current?.("inspect");
+  };
+
+  const pickEndpoint = (pick: NonNullable<TransitMapProps["onPickOrigin"]>): void => {
+    if (!inspectedStop) return;
+    const { name, latitude, longitude } = inspectedStop;
+    if (inspectedStop.pinSource) {
+      pick(name, { label: name, latitude, longitude, nearestStopSlug: "" });
+    } else if (allStops.some((stop) => stop.slug !== inspectedStop.slug && stop.name === name)) {
+      pick(name, { label: name, latitude, longitude, nearestStopSlug: inspectedStop.slug, stopSlug: inspectedStop.slug });
+    } else {
+      pick(name);
+    }
+    setInspection(null);
+  };
 
   const allCorridors = useMemo(() => packs.flatMap((pack) => pack.corridors), [packs]);
-
+  const hasRoute = activeItinerary?.legs.some((leg) => leg.coordinates.length >= 2);
+  const displayRegion = regionFocus === "active" && !hasRoute ? "nigeria" : regionFocus;
+  const selectedState = NIGERIA_STATES.find((state) => state.code === displayRegion);
 
   const focusedGraph = useMemo(() => {
-    if (regionFocus === "nigeria") {
+    if (displayRegion === "nigeria") {
+      if (!packs.some((pack) => pack.pack_id === "ng-nationwide")) {
+        return { stops: allStops, corridors: allCorridors };
+      }
       const stops = allStops.filter(
         (stop) =>
           NATIONWIDE_PRIMARY_HUB_SLUGS.has(stop.slug) || activeStopRoles.has(stop.slug),
@@ -339,82 +374,29 @@ export function TransitMap({
             pack.pack_id === "ng-nationwide" || pack.pack_id === "ng-rivers-abia-corridor",
         )
         .flatMap((pack) => pack.corridors);
-      return { stops, corridors };
+      return { stops: stops.length ? stops : allStops, corridors };
     }
 
-    if (regionFocus === "rivers-abia") {
-      const stops = allStops.filter(
-        (stop) => INTERCITY_TRUNK_SLUGS.has(stop.slug) || activeStopRoles.has(stop.slug),
-      );
+    if (displayRegion === "rivers-abia") {
+      const stops = allStops.filter((stop) => INTERCITY_TRUNK_SLUGS.has(stop.slug));
       const corridors = packs
         .filter((pack) => pack.pack_id === "ng-rivers-abia-corridor")
         .flatMap((pack) => pack.corridors);
       return { stops, corridors };
     }
 
-    const selectedState = NIGERIA_STATES.find((state) => state.code === regionFocus);
     if (selectedState) {
-      if (selectedState.code === "rivers") {
-        const phStops = allStops.filter((stop) => stop.latitude < 5.05 && stop.longitude > 6.8);
-        const phSlugs = new Set(phStops.map((stop) => stop.slug));
-        const phCorridors = allCorridors.filter(
-          (corr) => phSlugs.has(corr.origin_slug) && phSlugs.has(corr.destination_slug),
-        );
-        return { stops: phStops, corridors: phCorridors };
-      }
-      if (selectedState.code === "abia") {
-        const abiaStops = allStops.filter(
-          (stop) =>
-            stop.latitude > 5.08 &&
-            stop.latitude < 5.65 &&
-            stop.longitude > 7.25 &&
-            stop.longitude < 7.65,
-        );
-        const abiaSlugs = new Set(abiaStops.map((stop) => stop.slug));
-        const abiaCorridors = allCorridors.filter(
-          (corr) => abiaSlugs.has(corr.origin_slug) && abiaSlugs.has(corr.destination_slug),
-        );
-        return { stops: abiaStops, corridors: abiaCorridors };
-      }
-      const inStateStops = allStops.filter(
-        (stop) =>
-          haversineDistanceMeters(
-            selectedState.centerLat,
-            selectedState.centerLon,
-            stop.latitude,
-            stop.longitude,
-          ) <=
-          selectedState.radiusKm * 1000,
+      const stops = allStops.filter((stop) => matchesStateView(stop, selectedState));
+      const slugs = new Set(stops.map((stop) => stop.slug));
+      const corridors = allCorridors.filter(
+        (corridor) => slugs.has(corridor.origin_slug) && slugs.has(corridor.destination_slug),
       );
-      const stateSlugs = new Set(inStateStops.map((stop) => stop.slug));
-      const internalCorridors = allCorridors.filter(
-        (corr) => stateSlugs.has(corr.origin_slug) && stateSlugs.has(corr.destination_slug),
-      );
-      if (internalCorridors.length > 0 && inStateStops.length >= 2) {
-        return { stops: inStateStops, corridors: internalCorridors };
-      }
-      const connectedCorridors = allCorridors.filter(
-        (corr) => stateSlugs.has(corr.origin_slug) || stateSlugs.has(corr.destination_slug),
-      );
-      const neighborSlugs = new Set<string>(stateSlugs);
-      for (const corr of connectedCorridors) {
-        neighborSlugs.add(corr.origin_slug);
-        neighborSlugs.add(corr.destination_slug);
-      }
-      const expandedStops = allStops.filter((stop) => neighborSlugs.has(stop.slug));
-      return { stops: expandedStops, corridors: connectedCorridors };
+      return { stops, corridors };
     }
 
     // Default "active" route framing anywhere in Nigeria
     const routeCoords = (activeItinerary?.legs ?? []).flatMap((leg) => leg.coordinates);
-    if (routeCoords.length < 2) {
-      const defaultStops = allStops.filter((stop) => stop.latitude < 5.05 && stop.longitude > 6.8);
-      const defaultSlugs = new Set(defaultStops.map((stop) => stop.slug));
-      const defaultCorridors = allCorridors.filter(
-        (corr) => defaultSlugs.has(corr.origin_slug) && defaultSlugs.has(corr.destination_slug),
-      );
-      return { stops: defaultStops, corridors: defaultCorridors };
-    }
+
     let minLon = 180;
     let maxLon = -180;
     let minLat = 90;
@@ -454,18 +436,21 @@ export function TransitMap({
       (corr) => inBoxSlugs.has(corr.origin_slug) && inBoxSlugs.has(corr.destination_slug),
     );
     return { stops: inBoxStops, corridors: inBoxCorridors };
-  }, [activeItinerary, activeStopRoles, allCorridors, allStops, packs, regionFocus]);
+  }, [activeItinerary, activeStopRoles, allCorridors, allStops, displayRegion, packs, selectedState]);
 
   const focusedStops = focusedGraph.stops;
   const focusedCorridors = focusedGraph.corridors;
+  // Keep street detail when zooming into the national overview or out of a route.
+  const isAreaView = Boolean(selectedState) || displayRegion === "rivers-abia";
+  const streetStops = isAreaView ? focusedStops : allStops;
+  const streetCorridors = isAreaView ? focusedCorridors : allCorridors;
 
   const computedBounds: GeoBounds = useMemo(() => {
-    const targetStops = focusedStops.length >= 2 ? focusedStops : allStops;
     let minLon = 180;
     let maxLon = -180;
     let minLat = 90;
     let maxLat = -90;
-    for (const stop of targetStops) {
+    for (const stop of focusedStops) {
       minLon = Math.min(minLon, stop.longitude);
       maxLon = Math.max(maxLon, stop.longitude);
       minLat = Math.min(minLat, stop.latitude);
@@ -480,7 +465,7 @@ export function TransitMap({
       }
     }
     for (const leg of activeItinerary?.legs ?? []) {
-      if (regionFocus !== "active" && regionFocus !== "nigeria") {
+      if (isAreaView) {
         continue;
       }
       for (const [lon, lat] of leg.coordinates) {
@@ -490,8 +475,12 @@ export function TransitMap({
         maxLat = Math.max(maxLat, lat);
       }
     }
-    if (minLon >= maxLon || minLat >= maxLat) {
-      return { minLon: 6.89, maxLon: 7.12, minLat: 4.77, maxLat: 4.92 };
+    if (minLon > maxLon || minLat > maxLat) {
+      const areas = selectedState ? [selectedState] : NIGERIA_STATES;
+      minLon = Math.min(...areas.map((state) => state.centerLon));
+      maxLon = Math.max(...areas.map((state) => state.centerLon));
+      minLat = Math.min(...areas.map((state) => state.centerLat));
+      maxLat = Math.max(...areas.map((state) => state.centerLat));
     }
     const lonPad = Math.max(0.012, (maxLon - minLon) * 0.14);
     const latPad = Math.max(0.01, (maxLat - minLat) * 0.16);
@@ -501,7 +490,7 @@ export function TransitMap({
       minLat: minLat - latPad,
       maxLat: maxLat + latPad,
     };
-  }, [activeItinerary, allStops, focusedCorridors, focusedStops, regionFocus]);
+  }, [activeItinerary, focusedCorridors, focusedStops, isAreaView, selectedState]);
 
   const frozenTraceBoundsRef = useRef<GeoBounds | null>(null);
   if (isTracingRoute) {
@@ -573,6 +562,10 @@ export function TransitMap({
             data: { type: "FeatureCollection", features: [] },
           });
           map.addSource("wayfare-stops", {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: [] },
+          });
+          map.addSource("wayfare-selection", {
             type: "geojson",
             data: { type: "FeatureCollection", features: [] },
           });
@@ -682,6 +675,18 @@ export function TransitMap({
             },
           });
 
+          map.addLayer({
+            id: "wayfare-selection-circle",
+            type: "circle",
+            source: "wayfare-selection",
+            paint: {
+              "circle-radius": 8,
+              "circle-color": "#186fa1",
+              "circle-stroke-width": 2.2,
+              "circle-stroke-color": "#fffdf8",
+            },
+          });
+
           map.on("click", (mapClickEvt) => {
             if (!isTracingRef.current || isDraggingDestMapRef.current) return;
             const lon = Number(mapClickEvt.lngLat.lng.toFixed(6));
@@ -719,17 +724,18 @@ export function TransitMap({
             map.getCanvas().style.cursor = "";
           });
 
-          map.on("click", "wayfare-stops-circle", (clickEvt) => {
-            if (isTracingRef.current) return;
-            const slug = clickEvt.features?.[0]?.properties?.slug as string | undefined;
-            if (!slug) return;
-            const found = allStopsRef.current.find((stop) => stop.slug === slug);
-            if (found) {
-              setInspectedStop(found);
-              if (window.innerWidth < 960) {
-                onRequestMinimizeRef.current?.("inspect");
-              }
+          map.on("click", ({ point, lngLat }) => {
+            if (isTracingRef.current || isDraggingDestMapRef.current) return;
+            // Resolve the hit once: layer clicks also fire the map's background listener.
+            const [marker] = map.queryRenderedFeatures(point, { layers: ["wayfare-stops-circle"] });
+            if (marker) {
+              const slug = marker.properties.slug;
+              if (typeof slug === "string") inspect(slug);
+              return;
             }
+            const { lng, lat } = Math.abs(lngLat.lng) > 180 ? lngLat.wrap() : lngLat;
+            const label = `Map pin (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
+            inspect(pinDetails(label, "street", lng, lat));
           });
           map.on("mouseenter", "wayfare-stops-circle", () => {
             map.getCanvas().style.cursor = "pointer";
@@ -765,7 +771,7 @@ export function TransitMap({
 
     corridorsSrc?.setData({
       type: "FeatureCollection",
-      features: allCorridors.map((corridor) => ({
+      features: streetCorridors.map((corridor) => ({
         type: "Feature" as const,
         properties: { slug: corridor.slug },
         geometry: {
@@ -788,7 +794,7 @@ export function TransitMap({
           },
         })),
     });
-  }, [isVectorReady, allCorridors, activeItinerary]);
+  }, [isVectorReady, streetCorridors, activeItinerary]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
@@ -796,7 +802,7 @@ export function TransitMap({
     const stopsSrc = map.getSource("wayfare-stops") as GeoJSONSource | undefined;
     stopsSrc?.setData({
       type: "FeatureCollection",
-      features: allStops.map((stop) => ({
+      features: streetStops.map((stop) => ({
         type: "Feature" as const,
         properties: {
           slug: stop.slug,
@@ -810,7 +816,21 @@ export function TransitMap({
         },
       })),
     });
-  }, [isVectorReady, allStops, activeStopRoles, traceEndSlug]);
+  }, [isVectorReady, streetStops, activeStopRoles, traceEndSlug]);
+
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !isVectorReady) return;
+    const selection = map.getSource("wayfare-selection") as GeoJSONSource | undefined;
+    selection?.setData({
+      type: "FeatureCollection",
+      features: selectedPoint ? [{
+        type: "Feature",
+        properties: {},
+        geometry: { type: "Point", coordinates: [selectedPoint.longitude, selectedPoint.latitude] },
+      }] : [],
+    });
+  }, [isVectorReady, selectedPoint]);
 
   const svgWidth = Math.max(280, canvasSize.width);
   const svgHeight = Math.max(220, canvasSize.height);
@@ -820,12 +840,17 @@ export function TransitMap({
       ? Math.round(Math.min(444, Math.max(356, svgWidth * 0.31)) + 42)
       : 36;
 
-  // 3. Smoothly fit Street Map camera whenever region focus, dock state, or searched route changes
+  // Inspection, dock changes and clearing an itinerary while typing must not undo a pan.
+  const lastFit = useRef<{ region: string; route: string } | null>(null);
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!map || !isVectorReady || isTracingRoute) {
+    if (!map || !isVectorReady) {
+      lastFit.current = null;
       return;
     }
+    if (isTracingRoute) return;
+    const isNewRoute = regionFocus === "active" && routeKey && lastFit.current?.route !== routeKey;
+    if (lastFit.current?.region === regionFocus && !isNewRoute) return;
     try {
       map.resize();
       map.fitBounds(
@@ -846,10 +871,17 @@ export function TransitMap({
           maxZoom: 14.4,
         },
       );
+      lastFit.current = { region: regionFocus, route: routeKey };
     } catch {
       // Ignore transient fitBounds errors during resize
     }
-  }, [isVectorReady, bounds, isDesktopStage, isDockMinimized, desktopDockClearance]);
+  }, [isVectorReady, bounds, regionFocus, routeKey, isTracingRoute, isDesktopStage, isDockMinimized, desktopDockClearance]);
+
+  useEffect(() => {
+    if (isVectorReady && selectedPoint?.pinSource === "gps") {
+      mapInstanceRef.current?.panTo([selectedPoint.longitude, selectedPoint.latitude]);
+    }
+  }, [isVectorReady, selectedPoint]);
 
   useEffect(() => {
     setEditableLegIndex(0);
@@ -889,6 +921,7 @@ export function TransitMap({
       return;
     }
     const controller = new AbortController();
+    setSnappedDraftCoords(null);
     setIsSnappingPreview(true);
     const debounceId = window.setTimeout(() => {
       void snapWaypointsToStreets(rawDraftCoords, controller.signal)
@@ -1241,7 +1274,7 @@ export function TransitMap({
     }
     setIsSavingTrace(true);
     try {
-      let bestCoordinates: readonly (readonly [number, number])[] = traceDraftPreviewCoords;
+      let bestCoordinates = isSnappingPreview ? rawDraftCoords : traceDraftPreviewCoords;
       if (snapTraceToRoads && isOnline && (!snappedDraftCoords || isSnappingPreview)) {
         const freshSnap = await snapWaypointsToStreets(rawDraftCoords);
         if (freshSnap.didSnap && freshSnap.coordinates.length >= 2) {
@@ -1295,38 +1328,17 @@ export function TransitMap({
   };
 
   const handleLocateMe = (): void => {
-    if (allStops.length === 0 || isLocating) {
-      return;
-    }
-    const applyNearestFromCoords = (latitude: number, longitude: number): void => {
-      let closest = allStops[0]!;
-      let bestMeters = Number.POSITIVE_INFINITY;
-      for (const stop of allStops) {
-        const dist = haversineDistanceMeters(latitude, longitude, stop.latitude, stop.longitude);
-        if (dist < bestMeters) {
-          bestMeters = dist;
-          closest = stop;
-        }
+    if (isLocating || isTracingRoute) return;
+    const inspectLocation = (latitude: number, longitude: number): void => {
+      if (isTracingRef.current) return;
+      if (
+        !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+        Math.abs(latitude) > 90 || Math.abs(longitude) > 180
+      ) {
+        onLocationError?.("Could not pinpoint your location right now.");
+        return;
       }
-      let nearestState = NIGERIA_STATES[0];
-      let nearestStateDist = Number.POSITIVE_INFINITY;
-      for (const state of NIGERIA_STATES) {
-        const stateDist = haversineDistanceMeters(
-          closest.latitude,
-          closest.longitude,
-          state.centerLat,
-          state.centerLon,
-        );
-        if (stateDist < nearestStateDist) {
-          nearestStateDist = stateDist;
-          nearestState = state;
-        }
-      }
-      if (nearestState) {
-        setRegionFocus(nearestState.code);
-      }
-      setInspectedStop(closest);
-      onLocateNearestStop?.(closest);
+      inspect(pinDetails("My location", "gps", longitude, latitude));
     };
 
     if (onRequestLocation) {
@@ -1334,7 +1346,7 @@ export function TransitMap({
       void onRequestLocation()
         .then((fix) => {
           setIsLocating(false);
-          applyNearestFromCoords(fix.latitude, fix.longitude);
+          inspectLocation(fix.latitude, fix.longitude);
         })
         .catch((err: unknown) => {
           setIsLocating(false);
@@ -1355,7 +1367,7 @@ export function TransitMap({
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setIsLocating(false);
-        applyNearestFromCoords(pos.coords.latitude, pos.coords.longitude);
+        inspectLocation(pos.coords.latitude, pos.coords.longitude);
       },
       (geoError) => {
         setIsLocating(false);
@@ -1377,11 +1389,10 @@ export function TransitMap({
   const vbMinY = stageCenterY - vbHeight / 2 - camera.panY;
 
   const activeRegionLabel = useMemo(() => {
-    if (regionFocus === "active") return "Active Route";
-    if (regionFocus === "nigeria") return "All Nigeria";
-    if (regionFocus === "rivers-abia") return "PH - Aba - Umuahia";
-    return NIGERIA_STATES.find((state) => state.code === regionFocus)?.label ?? "Active Route";
-  }, [regionFocus]);
+    if (displayRegion === "nigeria") return "All Nigeria";
+    if (displayRegion === "rivers-abia") return "PH - Aba - Umuahia";
+    return selectedState?.label ?? "Active Route";
+  }, [displayRegion, selectedState]);
 
   const regionPresets = useMemo(
     () => [
@@ -1412,8 +1423,15 @@ export function TransitMap({
     [regionFilterNeedle],
   );
 
+  const showStreetMap = (): void => {
+    setMapFailed(false);
+    setViewMode("vector");
+  };
+
   const selectRegionFocus = (nextRegion: MapRegionFocus): void => {
     setRegionFocus(nextRegion);
+    onRegionChange?.(nextRegion);
+    setInspection(null);
     setCamera({ zoom: 1, panX: 0, panY: 0 });
     setIsRegionMenuOpen(false);
     setRegionFilter("");
@@ -1452,7 +1470,10 @@ export function TransitMap({
             type="button"
             className="hud-seg-btn"
             aria-pressed={viewMode === "schematic"}
-            onClick={() => setViewMode("schematic")}
+            onClick={() => {
+              setViewMode("schematic");
+              if (selectedPoint?.pinSource === "street") setInspection(null);
+            }}
             data-testid="view-mode-diagram"
           >
             Diagram
@@ -1461,10 +1482,7 @@ export function TransitMap({
             type="button"
             className="hud-seg-btn"
             aria-pressed={viewMode === "vector"}
-            onClick={() => {
-              setMapFailed(false);
-              setViewMode("vector");
-            }}
+            onClick={showStreetMap}
             data-testid="view-mode-street"
           >
             Street Map
@@ -1473,11 +1491,12 @@ export function TransitMap({
             type="button"
             className="hud-seg-btn"
             onClick={handleLocateMe}
-            aria-label="Find nearest stop to my location"
+            disabled={isLocating || isTracingRoute}
+            aria-label="Use my current location"
             data-testid="locate-me-btn"
           >
             <IconLocate size={13} />
-            <span>{isLocating ? "..." : "Near Me"}</span>
+            <span>{isLocating ? "Locating" : "Locate me"}</span>
           </button>
           {editableTransitLeg && onSaveTracedRoute ? (
             <button
@@ -1491,7 +1510,7 @@ export function TransitMap({
                 setEditedDestCoord(null);
                 setIsMovingDestination(false);
                 setSnappedDraftCoords(null);
-                setInspectedStop(null);
+                setInspection(null);
                 if (nextTracing) {
                   onRequestMinimizeDock?.("trace");
                 }
@@ -1528,7 +1547,7 @@ export function TransitMap({
               <>
                 <div className="suggestion-section-label">Map Views</div>
                 {filteredPresets.map((preset) => {
-                  const isSelected = regionFocus === preset.code;
+                  const isSelected = displayRegion === preset.code;
                   return (
                     <button
                       key={preset.code}
@@ -1637,11 +1656,21 @@ export function TransitMap({
             </div>
           </div>
         ) : (
-          <div
-            ref={mapContainerRef}
-            style={{ width: "100%", height: "100%" }}
-            data-testid="vector-map-canvas"
-          />
+          <>
+            <div
+              ref={mapContainerRef}
+              style={{ width: "100%", height: "100%" }}
+              data-testid="vector-map-canvas"
+            />
+            {isVectorReady && !isTracingRoute && !inspectedStop && (onPickOrigin || onPickDestination) ? (
+              <span
+                className="map-zoom-controls field-hint"
+                style={{ paddingInline: "0.7rem", pointerEvents: "none" }}
+              >
+                Tap the map to drop a pin
+              </span>
+            ) : null}
+          </>
         )
       ) : (
         <>
@@ -1658,7 +1687,7 @@ export function TransitMap({
               touchAction: "none",
             }}
             role="img"
-            aria-label="Transit diagram of routes and stops"
+            aria-label="Transit diagram of routes and stops, not to scale"
             data-testid="offline-schematic-svg"
             onWheel={handleSvgWheel}
             onPointerDown={handleSvgPointerDown}
@@ -1856,10 +1885,7 @@ export function TransitMap({
                     }
                     onClick={() => {
                       if (!isTracingRoute && !svgPanRef.current?.moved) {
-                        setInspectedStop(stop);
-                        if (window.innerWidth < 960) {
-                          onRequestMinimizeDock?.("inspect");
-                        }
+                        inspect(stop.slug);
                       }
                     }}
                     data-testid={`map-hub-${stop.slug}`}
@@ -1948,6 +1974,12 @@ export function TransitMap({
 
           {/* Diagram Zoom & Reset Controls */}
           <div className="map-zoom-controls" role="group" aria-label="Zoom diagram">
+            <span className="field-hint" style={{ paddingInline: "0.35rem" }}>Not to scale</span>
+            {isOnline && !isTracingRoute && (onPickOrigin || onPickDestination) ? (
+              <button type="button" className="hud-seg-btn" onClick={showStreetMap}>
+                Pin on Street Map
+              </button>
+            ) : null}
             <button
               type="button"
               className="hud-seg-btn"
@@ -2093,7 +2125,7 @@ export function TransitMap({
               type="button"
               className="btn btn-icon"
               aria-label="Close stop card"
-              onClick={() => setInspectedStop(null)}
+              onClick={() => setInspection(null)}
             >
               <IconClose size={15} />
             </button>
@@ -2106,10 +2138,7 @@ export function TransitMap({
               <button
                 type="button"
                 className="chip"
-                onClick={() => {
-                  onPickOrigin(inspectedStop.name);
-                  setInspectedStop(null);
-                }}
+                onClick={() => pickEndpoint(onPickOrigin)}
               >
                 Start Here
               </button>
@@ -2118,10 +2147,7 @@ export function TransitMap({
               <button
                 type="button"
                 className="chip"
-                onClick={() => {
-                  onPickDestination(inspectedStop.name);
-                  setInspectedStop(null);
-                }}
+                onClick={() => pickEndpoint(onPickDestination)}
               >
                 <span>Go Here</span>
                 <IconArrowRight size={12} />

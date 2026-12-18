@@ -1,8 +1,10 @@
-import { resolveStopMatches, type CustomEndpointPin } from "../domain/offline_router";
+import { haversineDistanceMeters, resolveStopMatches, type CustomEndpointPin } from "../domain/offline_router";
+import { normalizePlaceText, rankStopSuggestions } from "../domain/place_matching";
+import type { NigeriaStateMeta } from "../packs/nigeria_states";
 import type { RouteSelection } from "../storage/route_selection";
 import type { ItineraryResult, StopZoneItem } from "../types";
 import type { AskQuestionInput } from "./client";
-import { searchNearbyMapPlaces } from "./geocoder";
+import { placePin, searchNearbyMapPlaces } from "./geocoder";
 import type { LonLatPair } from "./road_snapper";
 
 interface FareEndpoint {
@@ -13,19 +15,25 @@ interface FareEndpoint {
 }
 
 export async function resolveSearchPins(
-  route: RouteSelection, stops: readonly StopZoneItem[], signal: AbortSignal,
-): Promise<RouteSelection> {
-  const [originPin, destinationPin] = await Promise.all([
-    resolvePin(route.originQuery, route.originPin, stops, signal),
-    resolvePin(route.destinationQuery, route.destinationPin, stops, signal),
+  route: RouteSelection, stops: readonly StopZoneItem[], signal: AbortSignal, region?: NigeriaStateMeta,
+) {
+  const [origin, destination] = await Promise.all([
+    resolvePin(route.originQuery, route.originPin, stops, signal, region),
+    resolvePin(route.destinationQuery, route.destinationPin, stops, signal, region),
   ]);
-  return { ...route, originPin, destinationPin };
+  return {
+    route: {
+      originQuery: origin.pin?.label ?? route.originQuery, originPin: origin.pin,
+      destinationQuery: destination.pin?.label ?? route.destinationQuery, destinationPin: destination.pin,
+    },
+    hint: origin.hint ?? destination.hint,
+  };
 }
 
 export function fareEndpoints(
   route: RouteSelection, stops: readonly StopZoneItem[], itinerary: ItineraryResult | null,
 ) {
-  // A search alias can match several hubs. Use the actual route's endpoints for both actions.
+
   const origin = resolveFareEndpoint(
     stops, route.originQuery, route.originPin, itinerary?.legs[0]?.originSlug,
   );
@@ -44,13 +52,20 @@ export function fareEndpoints(
 
 async function resolvePin(
   query: string, pin: CustomEndpointPin | null, stops: readonly StopZoneItem[], signal: AbortSignal,
-): Promise<CustomEndpointPin | null> {
-  if (pin || !navigator.onLine || resolveStopMatches(stops, query, 1).length) return pin;
-  const [place] = await searchNearbyMapPlaces(query, stops, signal);
-  return place ? {
-    label: query.trim(), latitude: place.latitude, longitude: place.longitude,
-    nearestStopSlug: place.nearestStop.slug,
-  } : null;
+  region?: NigeriaStateMeta,
+): Promise<{ pin: CustomEndpointPin | null; hint?: string }> {
+  if (pin || resolveStopMatches(stops, query).length) return { pin };
+  const choice = `Choose a specific result for “${query.trim()}” or drop a pin on Street Map.`;
+  const hasSuggestions = rankStopSuggestions(stops, query, 1).length > 0;
+  if (!navigator.onLine) return { pin: null, hint: hasSuggestions ? choice : "Go online to search for places outside saved stops." };
+  try {
+    const places = await searchNearbyMapPlaces(query, stops, signal, region);
+    const exact = places.filter((place) => normalizePlaceText(place.label) === normalizePlaceText(query));
+    if (!hasSuggestions && exact.length === 1) return { pin: placePin(exact[0]!) };
+    return { pin: null, hint: places.length || hasSuggestions ? choice : `No match for “${query.trim()}”. Add the city or drop a pin.` };
+  } catch {
+    return { pin: null, hint: "Map search unavailable. Retry or choose a saved stop." };
+  }
 }
 
 function resolveFareEndpoint(
@@ -58,10 +73,12 @@ function resolveFareEndpoint(
 ): FareEndpoint {
   const routedStop = slug ? stops.find((stop) => stop.slug === slug) : undefined;
   if (pin && !routedStop) {
-    const hub = stops.find((stop) => stop.slug === pin.nearestStopSlug);
+    const hub = stops.find((stop) => stop.slug === pin.nearestStopSlug && haversineDistanceMeters(
+      pin.latitude, pin.longitude, stop.latitude, stop.longitude,
+    ) <= 700);
     return {
       label: pin.label, coordinates: [pin.longitude, pin.latitude],
-      zone: hub?.slug, packId: hub?.pack_id,
+      zone: hub?.slug, packId: hub?.pack_id ?? "ng-nationwide",
     };
   }
   const stop = routedStop ?? resolveStopMatches(stops, query, 1)[0];
@@ -74,7 +91,7 @@ function resolveFareEndpoint(
 function questionFor(origin: FareEndpoint, destination: FareEndpoint): AskQuestionInput | null {
   const start = origin.coordinates;
   const end = destination.coordinates;
-  if (!start || !end || !origin.packId || !origin.zone || !destination.zone) return null;
+  if (!start || !end || !origin.packId) return null;
   if (start[0] === end[0] && start[1] === end[1]) return null;
   return {
     pack_id: origin.packId,
@@ -82,6 +99,6 @@ function questionFor(origin: FareEndpoint, destination: FareEndpoint): AskQuesti
     destination_label: destination.label,
     origin_latitude: start[1], origin_longitude: start[0],
     destination_latitude: end[1], destination_longitude: end[0],
-    target_zone_slugs: [...new Set([origin.zone, destination.zone])],
+    target_zone_slugs: [...new Set([origin.zone, destination.zone].filter((zone) => zone !== undefined))],
   };
 }

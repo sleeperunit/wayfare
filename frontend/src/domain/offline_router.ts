@@ -18,6 +18,7 @@ export interface CustomEndpointPin {
   readonly latitude: number;
   readonly longitude: number;
   readonly nearestStopSlug: string;
+  readonly stopSlug?: string;
 }
 
 export interface CustomEndpointsInput {
@@ -26,12 +27,10 @@ export interface CustomEndpointsInput {
   readonly directRoadCoordinates?: readonly (readonly [number, number])[];
 }
 
-interface RouteEndpoint {
-  readonly hub: StopZoneItem;
-  readonly slugs: readonly string[];
-  readonly name: string;
-  readonly pin: CustomEndpointPin | null;
-}
+type RouteEndpoint = { readonly name: string } & (
+  | { readonly pin: CustomEndpointPin; readonly hub?: StopZoneItem }
+  | { readonly pin: null; readonly hub: StopZoneItem }
+);
 
 interface QueueNode {
   readonly cost: number;
@@ -95,11 +94,12 @@ export function findOfflineItineraries(
   if (!origin || !destination) return [];
 
   const findHubPath = (): GraphEdge[] => {
-    const destinationSlugs = new Set(destination.slugs);
-    if (destinationSlugs.has(origin.hub.slug)) return [];
+    if (!origin.hub || !destination.hub || origin.hub.slug === destination.hub.slug) return [];
     const adjacency = buildAdjacency(stopBySlug, scopedCorridors);
-    const direct = findDirectPriorityEdge(origin.slugs, destinationSlugs, adjacency);
-    return direct ? [direct] : runDijkstra(origin.slugs, destinationSlugs, adjacency, routeCost);
+    const originSlugs = [origin.hub.slug];
+    const destinationSlugs = new Set([destination.hub.slug]);
+    const direct = findDirectPriorityEdge(originSlugs, destinationSlugs, adjacency);
+    return direct ? [direct] : runDijkstra(originSlugs, destinationSlugs, adjacency, routeCost);
   };
 
   if (origin.pin || destination.pin) {
@@ -123,18 +123,18 @@ function resolveEndpoint(
   query: string,
   pin?: CustomEndpointPin | null,
 ): RouteEndpoint | undefined {
-  const normalized = normalizePlaceText(query);
-  if (
-    pin &&
-    normalizePlaceText(pin.label) === normalized &&
-    !stops.some((stop) => normalizePlaceText(stop.name) === normalized)
-  ) {
-    const hub = stops.find((stop) => stop.slug === pin.nearestStopSlug);
-    return hub && { hub, slugs: [hub.slug], name: pin.label, pin };
+  if (pin && pin.label.trim() === query.trim()) {
+    const nearby = stops.find((stop) => stop.slug === (pin.stopSlug ?? pin.nearestStopSlug));
+    const distance = nearby ? haversineDistanceMeters(
+      pin.latitude, pin.longitude, nearby.latitude, nearby.longitude,
+    ) : Infinity;
+    if (nearby && pin.stopSlug === nearby.slug && distance <= 25) {
+      return { hub: nearby, name: nearby.name, pin: null };
+    }
+    return { hub: distance <= MAX_PIN_WALK_METERS ? nearby : undefined, name: pin.label, pin };
   }
-  const matches = resolveStopMatches(stops, query);
-  const hub = matches[0];
-  return hub && { hub, slugs: matches.map((stop) => stop.slug), name: hub.name || query, pin: null };
+  const [hub] = resolveStopMatches(stops, query);
+  return hub && { hub, name: hub.name, pin: null };
 }
 
 function findDirectPriorityEdge(
@@ -212,8 +212,8 @@ function estimatePinLeg(
   directRoad: RoadCoordinates | undefined,
   findHubPath: () => GraphEdge[],
 ): RouteLegOption | null {
-  const start = origin.pin ?? origin.hub;
-  const end = destination.pin ?? destination.hub;
+  const start = origin.pin ? origin.pin : origin.hub;
+  const end = destination.pin ? destination.pin : destination.hub;
   const crowMeters = haversineDistanceMeters(
     start.latitude, start.longitude, end.latitude, end.longitude,
   );
@@ -277,7 +277,7 @@ function estimateTransit(
     legKind: "transit",
     vehicleModes: estimatedModes(distanceKm),
     estimatedMinutes: estimatedTransitMinutes(distanceKm),
-    boardingHint: origin.pin ? `Board along main road at ${origin.name}` : origin.hub.boarding_hint,
+    boardingHint: origin.pin ? "Confirm a boarding point locally." : origin.hub.boarding_hint,
   };
 }
 

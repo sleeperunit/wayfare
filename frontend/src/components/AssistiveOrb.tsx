@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DeviceBridge, MotionSignal } from "../bridge/device_bridge";
 import type { TripSubmitInput } from "../api/client";
 import type {
@@ -8,19 +8,15 @@ import type {
   TripCondition,
   VehicleMode,
 } from "../types";
-import {
-  formatNearestStopHint,
-  type MapPlaceSuggestion,
-  searchNearbyMapPlaces,
-} from "../api/geocoder";
-import { filterRankedStopSuggestions } from "../packs/nigeria_states";
+import { PlaceSuggestions } from "./PlaceSuggestions";
+import type { NigeriaStateMeta } from "../packs/nigeria_states";
 import {
   attachModalLightDismissFallback,
   closeDialogSmoothly,
   syncFieldAriaValidity,
 } from "../utils/form_aria_sync";
 import { DissolveInput } from "./DissolveInput";
-import { IconClose, IconLocate, IconVehicle } from "./Icons";
+import { IconClose, IconVehicle } from "./Icons";
 
 export interface ShareFareOpenRequest {
   readonly nonce: number;
@@ -33,6 +29,8 @@ export interface ShareFareOpenRequest {
 interface AssistiveOrbProps {
   readonly bridge: DeviceBridge;
   readonly stops: readonly StopZoneItem[];
+  readonly region?: NigeriaStateMeta;
+  readonly isOnline: boolean;
   readonly currencySymbol: string;
   readonly currencyCode: string;
   readonly isMotionPulsePaused: boolean;
@@ -67,6 +65,8 @@ const EDGE_MARGIN_PX = 16;
 export function AssistiveOrb({
   bridge,
   stops,
+  region,
+  isOnline,
   currencySymbol,
   currencyCode,
   isMotionPulsePaused,
@@ -107,7 +107,6 @@ export function AssistiveOrb({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isFormShaking, setIsFormShaking] = useState(false);
-  const [mapPlaces, setMapPlaces] = useState<readonly MapPlaceSuggestion[]>([]);
 
   const orbButtonRef = useRef<HTMLButtonElement | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -201,32 +200,6 @@ export function AssistiveOrb({
       dialog.showModal();
     }
   }, [openRequest]);
-
-  const stopSuggestions = useMemo(() => {
-    if (!focusedStopField) return [];
-    const activeText = focusedStopField === "origin" ? originLabel : destinationLabel;
-    return filterRankedStopSuggestions(stops, activeText, 5);
-  }, [destinationLabel, focusedStopField, originLabel, stops]);
-
-  useEffect(() => {
-    const query = (focusedStopField === "origin" ? originLabel : destinationLabel).trim();
-    if (!focusedStopField || !navigator.onLine || query.length < 3 || stopSuggestions.length >= 3) {
-      setMapPlaces([]);
-      return;
-    }
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void searchNearbyMapPlaces(query, stops, controller.signal)
-        .then((places) => {
-          if (!controller.signal.aborted) setMapPlaces(places);
-        })
-        .catch(() => undefined);
-    }, 280);
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [destinationLabel, focusedStopField, originLabel, stopSuggestions.length, stops]);
 
   const triggerFormShake = (): void => {
     setIsFormShaking(false);
@@ -591,6 +564,7 @@ export function AssistiveOrb({
                 );
               }}
               onValueChange={(nextText) => {
+                setFocusedStopField("origin");
                 setOriginLabel(nextText);
                 setOriginCoords(null);
               }}
@@ -602,54 +576,17 @@ export function AssistiveOrb({
             <div id="trip-origin-error" className="error-msg">
               Please enter where the ride started.
             </div>
-            {focusedStopField === "origin" && (stopSuggestions.length > 0 || mapPlaces.length > 0) ? (
-              <div className="suggestions-menu is-floating" role="listbox" aria-label="From suggestions">
-                {stopSuggestions.length > 0 ? (
-                  <div className="suggestion-section-label">
-                    {originLabel.trim() ? "Matching stops" : "Popular stops"}
-                  </div>
-                ) : null}
-                {stopSuggestions.map((stop) => (
-                  <button
-                    key={stop.slug}
-                    type="button"
-                    className="suggestion-option"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      setOriginLabel(stop.name);
-                      setOriginCoords([stop.longitude, stop.latitude]);
-                      setFocusedStopField(null);
-                    }}
-                  >
-                    <span className="suggestion-primary">{stop.name}</span>
-                    <span className="suggestion-zone">{stop.zone_name}</span>
-                  </button>
-                ))}
-                {mapPlaces.length > 0 ? (
-                  <div className="suggestion-section-label">Map places near stops</div>
-                ) : null}
-                {mapPlaces.map((place) => (
-                  <button
-                    key={place.id}
-                    type="button"
-                    className="suggestion-option"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      setOriginLabel(
-                        place.distanceToStopMeters < 220 ? place.nearestStop.name : place.label,
-                      );
-                      setOriginCoords([place.longitude, place.latitude]);
-                      setFocusedStopField(null);
-                    }}
-                  >
-                    <span className="suggestion-primary-with-icon">
-                      <IconLocate size={13} className="suggestion-place-icon" />
-                      <span className="suggestion-primary">{place.label}</span>
-                    </span>
-                    <span className="suggestion-zone">{formatNearestStopHint(place)}</span>
-                  </button>
-                ))}
-              </div>
+            {focusedStopField === "origin" ? (
+              <PlaceSuggestions
+                floatingLabel="From suggestions" region={region} isOnline={isOnline}
+                query={originLabel} stops={stops}
+                onPick={(label, pin, stop) => {
+                  const selected = pin ?? stop;
+                  setOriginLabel(label);
+                  setOriginCoords(selected ? [selected.longitude, selected.latitude] : null);
+                  setFocusedStopField(null);
+                }}
+              />
             ) : null}
           </div>
 
@@ -671,6 +608,7 @@ export function AssistiveOrb({
                 );
               }}
               onValueChange={(nextText) => {
+                setFocusedStopField("destination");
                 setDestinationLabel(nextText);
                 setDestinationCoords(null);
               }}
@@ -681,54 +619,17 @@ export function AssistiveOrb({
             <div id="trip-dest-error" className="error-msg">
               Please enter where the ride ended.
             </div>
-            {focusedStopField === "destination" && (stopSuggestions.length > 0 || mapPlaces.length > 0) ? (
-              <div className="suggestions-menu is-floating" role="listbox" aria-label="To suggestions">
-                {stopSuggestions.length > 0 ? (
-                  <div className="suggestion-section-label">
-                    {destinationLabel.trim() ? "Matching stops" : "Popular stops"}
-                  </div>
-                ) : null}
-                {stopSuggestions.map((stop) => (
-                  <button
-                    key={stop.slug}
-                    type="button"
-                    className="suggestion-option"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      setDestinationLabel(stop.name);
-                      setDestinationCoords([stop.longitude, stop.latitude]);
-                      setFocusedStopField(null);
-                    }}
-                  >
-                    <span className="suggestion-primary">{stop.name}</span>
-                    <span className="suggestion-zone">{stop.zone_name}</span>
-                  </button>
-                ))}
-                {mapPlaces.length > 0 ? (
-                  <div className="suggestion-section-label">Map places near stops</div>
-                ) : null}
-                {mapPlaces.map((place) => (
-                  <button
-                    key={place.id}
-                    type="button"
-                    className="suggestion-option"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      setDestinationLabel(
-                        place.distanceToStopMeters < 220 ? place.nearestStop.name : place.label,
-                      );
-                      setDestinationCoords([place.longitude, place.latitude]);
-                      setFocusedStopField(null);
-                    }}
-                  >
-                    <span className="suggestion-primary-with-icon">
-                      <IconLocate size={13} className="suggestion-place-icon" />
-                      <span className="suggestion-primary">{place.label}</span>
-                    </span>
-                    <span className="suggestion-zone">{formatNearestStopHint(place)}</span>
-                  </button>
-                ))}
-              </div>
+            {focusedStopField === "destination" ? (
+              <PlaceSuggestions
+                floatingLabel="To suggestions" region={region} isOnline={isOnline}
+                query={destinationLabel} stops={stops}
+                onPick={(label, pin, stop) => {
+                  const selected = pin ?? stop;
+                  setDestinationLabel(label);
+                  setDestinationCoords(selected ? [selected.longitude, selected.latitude] : null);
+                  setFocusedStopField(null);
+                }}
+              />
             ) : null}
           </div>
 

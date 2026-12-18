@@ -192,12 +192,17 @@ test.describe("Wayfare simplified spatial PWA flows", () => {
       [6.9939, 4.8581],
       [6.9985, 4.86705],
     ];
+    const previewLine = (points: number[][]) => [
+      points[0], ...snappedWaterlinesToRumuokoro.slice(1, 3),
+      ...points.slice(1, -1), snappedWaterlinesToRumuokoro[4], points.at(-1),
+    ];
     await page.route("**/api/v1/routes/trace-preview", async (route) => {
+      const { waypoints } = route.request().postDataJSON();
       await route.fulfill({
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          coordinates: snappedWaterlinesToRumuokoro,
+          coordinates: previewLine(waypoints),
           snapped_to_roads: true,
         }),
       });
@@ -208,11 +213,11 @@ test.describe("Wayfare simplified spatial PWA flows", () => {
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          corridor_slug: reqBody.corridor_slug ?? "user-waterlines-to-rumuokoro",
-          pack_id: "ng-rivers-ph",
+          corridor_slug: "waterlines-to-edited-stop",
+          pack_id: "ng-nationwide",
           origin_slug: "waterlines",
-          destination_slug: "rumuokoro",
-          coordinates: snappedWaterlinesToRumuokoro,
+          destination_slug: "user-stop-edited-destination",
+          coordinates: previewLine([reqBody.origin_coords, ...reqBody.waypoints, reqBody.destination_coords]),
           pinged_commuter_count: 3,
           updated_at: new Date().toISOString(),
         }),
@@ -289,9 +294,12 @@ test.describe("Wayfare simplified spatial PWA flows", () => {
     const savedActiveD = (await activeLegPath.getAttribute("d")) ?? "";
     expect(savedActiveD).not.toBe(pathBeforeEdit);
     const lastSegmentPair = savedActiveD.split(" L ").pop()!.trim();
-    const destCircle = page.locator("[data-testid='map-hub-rumuokoro'] circle").first();
+    const destCircle = page.locator("[data-testid='map-hub-user-stop-edited-destination'] circle").first();
     const destCenter = `${Number(await destCircle.getAttribute("cx")).toFixed(1)} ${Number(await destCircle.getAttribute("cy")).toFixed(1)}`;
     expect(destCenter).toBe(lastSegmentPair);
+    const original = page.locator("[data-testid='map-hub-rumuokoro'] circle").first();
+    const originalCenter = `${Number(await original.getAttribute("cx")).toFixed(1)} ${Number(await original.getAttribute("cy")).toFixed(1)}`;
+    expect(originalCenter).not.toBe(lastSegmentPair);
 
     // 4. Map views: click stop on Diagram, switch across Nigerian states & corridors via custom dropdown, and test Street Map without worker crash
     await page.getByTestId("map-hub-rumuokoro").click();

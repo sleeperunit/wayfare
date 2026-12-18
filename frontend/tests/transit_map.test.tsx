@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TransitMap, type TracedRouteSavePayload } from "../src/components/TransitMap";
 import { findOfflineItineraries } from "../src/domain/offline_router";
 import { BUNDLED_CITY_PACKS } from "../src/packs/bundled_packs";
@@ -9,7 +9,24 @@ interface VectorStop {
   readonly geometry: { coordinates: readonly [number, number] };
 }
 
+interface StreetTap {
+  readonly lngLat: { lng: number; lat: number };
+  readonly point: { x: number; y: number };
+}
+
+const mapProps = { packs: BUNDLED_CITY_PACKS, activeItinerary: null, isOnline: true };
 const vectorStops = new Map<string, VectorStop>();
+const streetClicks = new Set<(tap: StreetTap) => void>();
+const fitBounds = vi.fn();
+const panTo = vi.fn();
+const hitTest = vi.fn<() => VectorStop[]>();
+const selection = vi.fn();
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vectorStops.clear();
+  hitTest.mockReturnValue([]);
+});
 
 // Capture the GeoJSON sent to the street map without loading WebGL or external tiles.
 vi.mock("maplibre-gl", () => ({
@@ -18,15 +35,20 @@ vi.mock("maplibre-gl", () => ({
   Map: class {
     addSource = vi.fn();
     addLayer = vi.fn();
-    fitBounds = vi.fn();
+    fitBounds = fitBounds;
+    panTo = panTo;
+    queryRenderedFeatures = hitTest;
     resize = vi.fn();
-    remove = vi.fn();
+    remove = () => streetClicks.clear();
 
-    on(event: string, listener: () => void): void {
-      if (event === "load") listener();
+    on(event: string, listener: ((tap: StreetTap) => void) | string): void {
+      if (typeof listener !== "function") return;
+      if (event === "load") (listener as () => void)();
+      if (event === "click") streetClicks.add(listener);
     }
 
     getSource(name: string) {
+      if (name === "wayfare-selection") return { setData: selection };
       if (name !== "wayfare-stops") return undefined;
       return {
         setData({ features }: { features: VectorStop[] }): void {
@@ -38,7 +60,190 @@ vi.mock("maplibre-gl", () => ({
   },
 }));
 
+describe("TransitMap endpoint inspection", () => {
+  it("offers full-precision From and To pins only from Street Map without refitting", async () => {
+    const onPickOrigin = vi.fn();
+    const onPickDestination = vi.fn();
+    const props = { ...mapProps, onPickOrigin, onPickDestination };
+    const { rerender } = render(<TransitMap {...props} isDockMinimized />);
+    const diagram = screen.getByTestId("offline-schematic-svg");
+    expect(screen.getByText("Not to scale")).toBeTruthy();
+    fireEvent.pointerDown(diagram, { button: 0, clientX: 340, clientY: 180 });
+    fireEvent.pointerUp(diagram, { button: 0, clientX: 340, clientY: 180 });
+    fireEvent.click(diagram);
+    expect(screen.queryByTestId("hub-inspector-banner")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Pin on Street Map" }));
+    await screen.findByText("Tap the map to drop a pin");
+    const longitude = 3.498765432;
+    const latitude = 6.123456789;
+    tapMap(longitude, latitude);
+    const label = screen.getByText(/^Map pin/).textContent;
+    expect(onPickOrigin).not.toHaveBeenCalled();
+    expect(selection.mock.lastCall?.[0].features[0].geometry.coordinates).toEqual([longitude, latitude]);
+    fireEvent.click(screen.getByRole("button", { name: "Start Here" }));
+    expect(onPickOrigin).toHaveBeenCalledWith(label, { label, latitude, longitude, nearestStopSlug: "" });
+    expect(selection.mock.lastCall?.[0].features).toEqual([]);
+    rerender(<TransitMap {...props} />);
+    tapMap(7.15, 4.85);
+    const destination = screen.getByText(/^Map pin/).textContent;
+    fireEvent.click(screen.getByRole("button", { name: "Go Here" }));
+    expect(onPickDestination).toHaveBeenCalledWith(destination, {
+      label: destination, latitude: 4.85, longitude: 7.15, nearestStopSlug: "",
+    });
+    expect(fitBounds).toHaveBeenCalledTimes(1);
+    expect(panTo).not.toHaveBeenCalled();
+  });
+
+  it("prefers a rendered stop over the background and keeps both stop callbacks name-only", async () => {
+    const onPickOrigin = vi.fn();
+    const onPickDestination = vi.fn();
+    render(<TransitMap {...mapProps} onPickOrigin={onPickOrigin} onPickDestination={onPickDestination} />);
+    fireEvent.click(marker("waterlines"));
+    fireEvent.click(screen.getByRole("button", { name: "Start Here" }));
+    expect(onPickOrigin.mock.calls).toEqual([["Waterlines Junction"]]);
+    await openStreetMap();
+    tapMap(6.9984, 4.8671, "rumuokoro");
+    expect(hitTest).toHaveBeenCalledWith({ x: 320, y: 240 }, { layers: ["wayfare-stops-circle"] });
+    fireEvent.click(screen.getByRole("button", { name: "Go Here" }));
+    expect(onPickDestination.mock.calls).toEqual([["Rumuokoro Junction"]]);
+  });
+
+  it("reuses loaded pins at their current itinerary vertices, not a click or stale geometry", async () => {
+    const originPin = { label: "Gate A", latitude: 4.82, longitude: 7.01, nearestStopSlug: "waterlines" };
+    const destinationPin = { label: "Gate B", latitude: 4.87, longitude: 7.00, nearestStopSlug: "rumuokoro" };
+    const [route] = findOfflineItineraries(BUNDLED_CITY_PACKS, "Gate A", "Gate B", { originPin, destinationPin });
+    const leg = route!.legs[0]!;
+    const onPickOrigin = vi.fn();
+    const onPickDestination = vi.fn();
+    const props = { ...mapProps, onPickOrigin, onPickDestination };
+    const { rerender } = render(<TransitMap {...props} activeItinerary={route!} />);
+    fireEvent.click(marker(leg.originSlug));
+    fireEvent.click(screen.getByRole("button", { name: "Start Here" }));
+    expect(onPickOrigin).toHaveBeenCalledWith("Gate A", { ...originPin, nearestStopSlug: "" });
+    await openStreetMap();
+    tapMap(7.001, 4.8701, leg.destinationSlug);
+    const coordinates = [[7.01, 4.82], [7.002, 4.872]] as const;
+    rerender(<TransitMap {...props} activeItinerary={{ ...route!, legs: [{ ...leg, coordinates }] }} />);
+    expect(vectorStops.get(leg.destinationSlug)?.geometry.coordinates).toEqual(coordinates[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Go Here" }));
+    expect(onPickDestination).toHaveBeenCalledWith("Gate B", {
+      label: "Gate B", latitude: 4.872, longitude: 7.002, nearestStopSlug: "",
+    });
+  });
+
+  it("can use GPS offline without a stop pack and rejects invalid fixes", async () => {
+    const onRequestLocation = vi.fn()
+      .mockResolvedValueOnce({ latitude: Number.NaN, longitude: 0 })
+      .mockResolvedValueOnce({ latitude: 5.125, longitude: 7.25 });
+    const onPickDestination = vi.fn();
+    const onLocationError = vi.fn();
+    render(
+      <TransitMap
+        packs={[]}
+        activeItinerary={null}
+        isOnline={false}
+        onRequestLocation={onRequestLocation}
+        onLocationError={onLocationError}
+        onPickDestination={onPickDestination}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("locate-me-btn"));
+    await waitFor(() => expect(onLocationError).toHaveBeenCalledOnce());
+    expect(screen.queryByTestId("hub-inspector-banner")).toBeNull();
+    fireEvent.click(screen.getByTestId("locate-me-btn"));
+    fireEvent.click(await screen.findByRole("button", { name: "Go Here" }));
+    expect(onPickDestination).toHaveBeenCalledWith("My location", {
+      label: "My location", latitude: 5.125, longitude: 7.25, nearestStopSlug: "",
+    });
+  });
+
+  it("only locates on request and offers the device fix even far from any stop", async () => {
+    const fix = { latitude: 9.87654321, longitude: 5.01234567, accuracyMeters: 25, speedMps: null, timestampMs: 50 };
+    const onRequestLocation = vi.fn().mockResolvedValue(fix);
+
+    const onPickOrigin = vi.fn();
+    const onRegionChange = vi.fn();
+    render(<TransitMap {...mapProps} onRequestLocation={onRequestLocation} onPickOrigin={onPickOrigin}
+      onRegionChange={onRegionChange} />);
+    chooseRegion("rivers");
+    await openStreetMap();
+    expect(onRequestLocation).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("locate-me-btn"));
+    const start = await screen.findByRole("button", { name: "Start Here" });
+    expect(onPickOrigin).not.toHaveBeenCalled();
+
+    expect(onRegionChange.mock.calls).toEqual([["rivers"]]);
+    expect(screen.getByTestId("region-focus-select").textContent).toBe("Rivers");
+    expect(panTo).toHaveBeenCalledWith([fix.longitude, fix.latitude]);
+    fireEvent.click(start);
+    expect(onPickOrigin).toHaveBeenCalledWith("My location", {
+      label: "My location", latitude: fix.latitude, longitude: fix.longitude, nearestStopSlug: "",
+    });
+  });
+});
+
+describe("TransitMap regions", () => {
+  it("starts nationwide and limits Rivers and Abia to their own stops in both map styles", async () => {
+    const onRegionChange = vi.fn();
+    render(<TransitMap {...mapProps} onRegionChange={onRegionChange} onPickOrigin={vi.fn()} />);
+    expect(screen.getByTestId("region-focus-select").textContent).toBe("All Nigeria");
+    expect(marker("lagos-oshodi")).toBeTruthy();
+    expect(marker("kano-sabon-gari")).toBeTruthy();
+    expect(onRegionChange).not.toHaveBeenCalled();
+    chooseRegion("rivers");
+    expect(marker("choba-uniport")).toBeTruthy();
+    expect(screen.queryByTestId("map-hub-calabar-etim-park")).toBeNull();
+    expect(screen.queryByTestId("map-hub-uyo-itam-park")).toBeNull();
+    expect(screen.queryByTestId("map-hub-osisioma-junction")).toBeNull();
+    chooseRegion("abia");
+    expect(marker("ariaria-junction")).toBeTruthy();
+    expect(marker("fmc-umuahia")).toBeTruthy();
+    expect(screen.queryByTestId("map-hub-waterlines")).toBeNull();
+    await openStreetMap();
+    expect(vectorStops.has("osisioma-junction")).toBe(true);
+    expect(vectorStops.has("owerri-control-post")).toBe(false);
+    chooseRegion("rivers");
+    expect(vectorStops.has("waterlines")).toBe(true);
+    expect(vectorStops.has("isi-gate")).toBe(false);
+    expect(vectorStops.has("calabar-etim-park")).toBe(false);
+    expect(onRegionChange.mock.calls).toEqual([["rivers"], ["abia"], ["rivers"]]);
+  });
+
+  it("keeps an explicit choice during edits and never publishes automatic route focus", async () => {
+    const route = findOfflineItineraries(BUNDLED_CITY_PACKS, "UniPort", "Mile 1")[0]!;
+    const onRegionChange = vi.fn();
+    const props = { ...mapProps, onRegionChange, onPickOrigin: vi.fn() };
+    const { rerender } = render(<TransitMap {...props} activeItinerary={route} />);
+    chooseRegion("lagos");
+    await openStreetMap();
+    rerender(<TransitMap {...props} activeItinerary={{ ...route }} />);
+    rerender(<TransitMap {...props} />);
+    expect(screen.getByTestId("region-focus-select").textContent).toBe("Lagos");
+    expect(fitBounds).toHaveBeenCalledTimes(1);
+    rerender(<TransitMap {...props} activeItinerary={route} />);
+    expect(screen.getByTestId("region-focus-select").textContent).toBe("Active Route");
+    expect(onRegionChange.mock.calls).toEqual([["lagos"]]);
+    chooseRegion("nigeria");
+    expect(onRegionChange.mock.calls).toEqual([["lagos"], ["nigeria"]]);
+  });
+});
+
 describe("TransitMap trace endpoints", () => {
+  it("reserves street taps for trace waypoints and moving the end while editing", async () => {
+    const route = findOfflineItineraries(BUNDLED_CITY_PACKS, "Waterlines", "Rumuokoro")[0]!;
+    render(<TransitMap {...mapProps} activeItinerary={route} onPickOrigin={vi.fn()} onSaveTracedRoute={vi.fn()} />);
+    await openStreetMap();
+    fireEvent.click(screen.getByTestId("toggle-trace-route-btn"));
+    fireEvent.click(screen.getByRole("button", { name: "Snap to streets" }));
+    tapMap(7.02, 4.84);
+    expect(screen.getByText("Tap route (1)")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("trace-move-dest-btn"));
+    tapMap(7.03, 4.85);
+    expect(vectorStops.get("rumuokoro")?.geometry.coordinates).toEqual([7.03, 4.85]);
+    expect(hitTest).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("hub-inspector-banner")).toBeNull();
+    expect(screen.queryByText("Tap the map to drop a pin")).toBeNull();
+  });
   it("moves only the selected transfer and saves that leg's endpoints", async () => {
     const { route, saveTrace } = renderTrip("UniPort", "Mile 1");
     const [first, second] = route.legs;
@@ -121,6 +326,23 @@ describe("TransitMap trace endpoints", () => {
     expect(vectorStops.get("okpara-square")!.geometry.coordinates).toEqual(end);
   });
 });
+
+async function openStreetMap(): Promise<void> {
+  fireEvent.click(screen.getByTestId("view-mode-street"));
+  await screen.findByText("Tap the map to drop a pin");
+}
+
+function tapMap(lng: number, lat: number, slug?: string): void {
+  hitTest.mockReturnValue(slug ? [vectorStops.get(slug)!] : []);
+  act(() => {
+    for (const listener of streetClicks) listener({ lngLat: { lng, lat }, point: { x: 320, y: 240 } });
+  });
+}
+
+function chooseRegion(code: string): void {
+  fireEvent.click(screen.getByTestId("region-focus-select"));
+  fireEvent.click(screen.getByTestId(`region-option-${code}`));
+}
 
 function renderTrip(origin: string, destination: string, isOnline = false) {
   const route = findOfflineItineraries(BUNDLED_CITY_PACKS, origin, destination)[0]!;

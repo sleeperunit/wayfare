@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { fareEndpoints, resolveSearchPins } from "./api/route_endpoints";
 import { snapWaypointsToStreets, type LonLatPair } from "./api/road_snapper";
 import { findOfflineItineraries, type CustomEndpointPin } from "./domain/offline_router";
+import type { NigeriaStateMeta } from "./packs/nigeria_states";
 import { loadLastRoute, saveLastRoute, type RouteSelection } from "./storage/route_selection";
 import type { CompiledCityPack, ItineraryResult, StopZoneItem } from "./types";
 import type { RoutingWorkerRequest, RoutingWorkerResponse } from "./workers/routing.worker";
@@ -10,6 +11,7 @@ type SearchStatus = "editing" | "searching" | "complete";
 interface SearchIntent {
   readonly route: RouteSelection;
   readonly phase: "editing" | "resolving" | "routing";
+  readonly hint?: string;
 }
 interface CompletedSearch {
   readonly intent: SearchIntent;
@@ -17,7 +19,9 @@ interface CompletedSearch {
   readonly packs: readonly CompiledCityPack[];
 }
 
-export function useRouteSearch(packs: readonly CompiledCityPack[], stops: readonly StopZoneItem[]) {
+export function useRouteSearch(
+  packs: readonly CompiledCityPack[], stops: readonly StopZoneItem[], region?: NigeriaStateMeta,
+) {
   const [intent, setIntent] = useState<SearchIntent>(() => ({ route: loadLastRoute(), phase: "routing" }));
   const latest = useRef(intent);
   const lookup = useRef<AbortController | null>(null);
@@ -31,20 +35,20 @@ export function useRouteSearch(packs: readonly CompiledCityPack[], stops: readon
     [route, stops, completed, itinerary],
   );
 
-  function change(next: RouteSelection, phase: SearchIntent["phase"]): void {
+  function change(next: RouteSelection, phase: SearchIntent["phase"], hint?: string): void {
     lookup.current?.abort();
     const isPair = next.originQuery.trim() && next.destinationQuery.trim();
-    latest.current = { route: next, phase: isPair ? phase : "editing" };
+    latest.current = { route: next, phase: isPair ? phase : "editing", hint };
     setIntent(latest.current);
-    if (latest.current.phase === "routing") saveLastRoute(next);
+    if (latest.current.phase === "routing" && !hint) saveLastRoute(next);
   }
 
   async function search(): Promise<void> {
     change(route, "resolving");
     const controller = new AbortController();
     lookup.current = controller;
-    const resolved = await resolveSearchPins(route, stops, controller.signal);
-    if (!controller.signal.aborted) change(resolved, "routing");
+    const resolved = await resolveSearchPins(route, stops, controller.signal, region);
+    if (!controller.signal.aborted) change(resolved.route, "routing", resolved.hint);
   }
 
   function changeOrigin(originQuery: string, originPin: CustomEndpointPin | null = null, submit = false): void {
@@ -68,6 +72,7 @@ export function useRouteSearch(packs: readonly CompiledCityPack[], stops: readon
 
   return {
     route, itinerary, searchStatus, targets, search, swap, changeOrigin, changeDestination, applyQuickRoute,
+    searchHint: intent.hint,
     isCurrent: () => latest.current === intent,
     replaceRoute: (next: RouteSelection) => change(next, "routing"),
   };
