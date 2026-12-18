@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 import httpx
+import structlog
 from shapely.geometry import LineString
 
 from wayfare.domain.geometry_utils import haversine_meters
 from wayfare.domain.map_matching import MAX_SNAP_OFFSET_METERS
 from wayfare.domain.models import CoordinatePair, TracePoint
 
+_LOGGER = structlog.get_logger(__name__)
 DEFAULT_SIMPLIFY_DEGREES = 0.000018  # ~2 m at the equator
 TRACE_SIMPLIFY_DEGREES = 0.000009  # ~1 m for rider-traced turns
 MAX_WAYPOINT_SNAP_METERS = 25  # Pack endpoints must stay within 25 m of their landmarks.
@@ -27,6 +31,14 @@ class RoadRouteResult:
     distance_meters: float
     duration_seconds: float
     uturn_count: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class RoadRouteMiss:
+    """A confirmed road-network miss, distinct from a temporary provider failure."""
+
+    reason: Literal["no_segment", "no_route"]
+    waypoint_index: int | None = None
 
 
 def simplify_road_coordinates(
@@ -87,33 +99,42 @@ async def fetch_road_route_geometry(
     client: httpx.AsyncClient | None = None,
 ) -> RoadRouteResult | None:
     """Route through ordered (lon, lat) waypoints without relaxing their snap radius."""
+    result = await preview_road_route(
+        waypoints,
+        base_url=base_url,
+        timeout_seconds=timeout_seconds,
+        simplify_tolerance=simplify_tolerance,
+        client=client,
+    )
+    return result if isinstance(result, RoadRouteResult) else None
+
+
+async def preview_road_route(
+    waypoints: Sequence[CoordinatePair],
+    *,
+    base_url: str,
+    timeout_seconds: float,
+    simplify_tolerance: float,
+    client: httpx.AsyncClient | None = None,
+) -> RoadRouteResult | RoadRouteMiss | None:
+    """Return directed geometry, a definite provider miss, or None if unavailable."""
     if len(waypoints) < 2:
         return None
-    coord_str = ";".join(f"{lon:.6f},{lat:.6f}" for lon, lat in waypoints)
-    radiuses = ";".join([str(MAX_WAYPOINT_SNAP_METERS)] * len(waypoints))
-    url = (
-        f"{base_url.rstrip('/')}/route/v1/driving/{coord_str}"
-        "?overview=full&geometries=geojson&steps=true&continue_straight=true"
-        f"&radiuses={radiuses}"
-    )
-    if len(waypoints) == 2:
-        url += "&alternatives=true"
-    last_index = len(waypoints) - 1
-    bearings = ";".join(
-        f"{azimuth},{80 if index in (0, last_index) else 105}"
-        for index, azimuth in enumerate(compute_waypoint_bearings(waypoints))
-    )
-    payload = await _get_json(
-        f"{url}&bearings={bearings}", timeout_seconds=timeout_seconds, client=client
-    )
-    if payload is None:
-        return None
-    directional = _parse_route(payload, waypoints, simplify_tolerance)
-    if directional is not None and not directional.uturn_count:
-        return directional
+    url = _route_url(base_url, waypoints)
+    directional = None
+    # Two pins establish travel order, not the headings of the roads at either end.
+    if len(waypoints) > 2:
+        payload = await _get_json(
+            _with_bearings(url, waypoints), timeout_seconds=timeout_seconds, client=client
+        )
+        if not payload or payload.get("code") not in ("Ok", "NoSegment", "NoRoute"):
+            return None
+        directional = _parse_route(payload, waypoints, simplify_tolerance)
+        if directional is not None and not directional.uturn_count:
+            return directional
     payload = await _get_json(url, timeout_seconds=timeout_seconds, client=client)
     plain = _parse_route(payload, waypoints, simplify_tolerance)
-    return _best_route([directional, plain])
+    return _best_route([directional, plain]) or _road_miss(payload, len(waypoints))
 
 
 async def snap_trace_to_roads(
@@ -141,6 +162,42 @@ async def snap_trace_to_roads(
     if snapped is None:
         return None
     return _route_coordinates(matchings[0], snapped, TRACE_SIMPLIFY_DEGREES)
+
+
+def _route_url(base_url: str, waypoints: Sequence[CoordinatePair]) -> str:
+    coordinates = ";".join(f"{lon:.6f},{lat:.6f}" for lon, lat in waypoints)
+    radiuses = ";".join([str(MAX_WAYPOINT_SNAP_METERS)] * len(waypoints))
+    url = (
+        f"{base_url.rstrip('/')}/route/v1/driving/{coordinates}"
+        "?overview=full&geometries=geojson&steps=true&continue_straight=true"
+        f"&radiuses={radiuses}"
+    )
+    return f"{url}&alternatives=true" if len(waypoints) == 2 else url
+
+
+def _with_bearings(url: str, waypoints: Sequence[CoordinatePair]) -> str:
+    last_index = len(waypoints) - 1
+    bearings = ";".join(
+        f"{azimuth},{80 if index in (0, last_index) else 105}"
+        for index, azimuth in enumerate(compute_waypoint_bearings(waypoints))
+    )
+    return f"{url}&bearings={bearings}"
+
+
+def _road_miss(payload: dict[str, object] | None, count: int) -> RoadRouteMiss | None:
+    if not payload:
+        return None
+    if payload.get("code") == "NoRoute":
+        return RoadRouteMiss("no_route")
+    if payload.get("code") != "NoSegment":
+        return None
+    # OSRM reports the zero-based index in prose. Never echo upstream text or guess a pin.
+    match = re.fullmatch(
+        r"Could not find a matching segment for coordinate ([0-9]{1,3})",
+        str(payload.get("message")),
+    )
+    index = int(match[1]) if match else None
+    return RoadRouteMiss("no_segment", index if index is not None and index < count else None)
 
 
 def _bounded_snap(
@@ -313,8 +370,15 @@ async def _get_json(
                 response = await temp_client.get(url, headers=USER_AGENT_HEADER)
         # OSRM can report NoSegment as HTTP 400 when a bearing excludes the nearby lane.
         if response.status_code not in (200, 400):
+            _LOGGER.warning("road_provider_http_error", status=response.status_code)
             return None
         body = response.json()
-        return body if isinstance(body, dict) else None
-    except (httpx.HTTPError, ValueError):
+        if not isinstance(body, dict):
+            return None
+        if response.status_code == 400 and body.get("code") not in ("NoSegment", "NoRoute"):
+            _LOGGER.warning("road_provider_rejected_request", status=response.status_code)
+            return None
+        return body
+    except (httpx.HTTPError, ValueError) as failure:
+        _LOGGER.warning("road_provider_unavailable", error_type=type(failure).__name__)
         return None

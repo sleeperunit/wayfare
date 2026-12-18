@@ -22,6 +22,9 @@ def configure_logging(log_level: str) -> None:
     """
     numeric_level = getattr(logging, log_level.upper(), logging.INFO)
     logging.basicConfig(format="%(message)s", stream=sys.stdout, level=numeric_level)
+    # HTTPX logs full request URLs (including GPS traces and push endpoints) outside structlog.
+    for transport in ("httpx", "httpcore"):
+        logging.getLogger(transport).setLevel(max(numeric_level, logging.WARNING))
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,

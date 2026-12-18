@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import asdict
 
+import structlog
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,7 +23,11 @@ from wayfare.infrastructure.repositories.transit_repository import (
     load_routing_inputs,
     record_trip_submission,
 )
-from wayfare.infrastructure.road_router import TRACE_SIMPLIFY_DEGREES, fetch_road_route_geometry
+from wayfare.infrastructure.road_router import (
+    TRACE_SIMPLIFY_DEGREES,
+    RoadRouteMiss,
+    preview_road_route,
+)
 from wayfare.transport.schemas import (
     RouteTraceEditRequest,
     RouteTraceEditResponse,
@@ -37,6 +43,10 @@ from wayfare.transport.security import (
     require_idempotency_key,
     verify_anonymous_device,
 )
+
+_LOGGER = structlog.get_logger(__name__)
+# Include multi-stop retries within the PWA's 7.5-second deadline.
+_PREVIEW_DEADLINE_SECONDS = 6.5
 
 trips_router = APIRouter(prefix="/api/v1/trips", tags=["trips"])
 routes_router = APIRouter(prefix="/api/v1/routes", tags=["routes"])
@@ -128,7 +138,7 @@ async def search_transit_routes(
     }
 
 
-@routes_router.post("/trace-preview")
+@routes_router.post("/trace-preview", response_model_exclude_none=True)
 async def preview_traced_route_geometry(
     payload: RouteTracePreviewRequest,
     request: Request,
@@ -139,22 +149,30 @@ async def preview_traced_route_geometry(
         (round(float(lon_coord), 6), round(float(lat_coord), 6))
         for lon_coord, lat_coord in payload.waypoints
     ]
-    if payload.snap_to_roads and bool(settings.road_routing_enabled):
-        routed = await fetch_road_route_geometry(
-            cleaned_waypoints,
-            base_url=str(settings.osrm_base_url),
-            timeout_seconds=3.5,
-            simplify_tolerance=TRACE_SIMPLIFY_DEGREES,
-        )
-        if routed is not None and len(routed.coordinates) >= 2:
-            return RouteTracePreviewResponse(
-                coordinates=routed.coordinates,
-                snapped_to_roads=True,
+    fallback = RouteTracePreviewResponse(coordinates=cleaned_waypoints, snapped_to_roads=False)
+    if not payload.snap_to_roads or not settings.road_routing_enabled:
+        return fallback
+    try:
+        async with asyncio.timeout(_PREVIEW_DEADLINE_SECONDS):
+            routed = await preview_road_route(
+                cleaned_waypoints,
+                base_url=str(settings.osrm_base_url),
+                timeout_seconds=3.5,
+                simplify_tolerance=TRACE_SIMPLIFY_DEGREES,
             )
-    return RouteTracePreviewResponse(
-        coordinates=cleaned_waypoints,
-        snapped_to_roads=False,
-    )
+    except TimeoutError:
+        _LOGGER.warning("road_preview_deadline_exceeded")
+        return fallback
+    if isinstance(routed, RoadRouteMiss):
+        return RouteTracePreviewResponse(
+            coordinates=cleaned_waypoints,
+            snapped_to_roads=False,
+            failure_reason=routed.reason,
+            unmatched_waypoint=routed.waypoint_index,
+        )
+    if routed is None or len(routed.coordinates) < 2:
+        return fallback
+    return RouteTracePreviewResponse(coordinates=routed.coordinates, snapped_to_roads=True)
 
 
 @routes_router.post("/trace-edit")

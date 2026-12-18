@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 import h3
@@ -309,6 +310,8 @@ class RouteTracePreviewResponse(BaseModel):
 
     coordinates: list[tuple[float, float]]
     snapped_to_roads: bool
+    failure_reason: Literal["no_segment", "no_route"] | None = None
+    unmatched_waypoint: int | None = Field(default=None, ge=0, lt=60)
 
 
 class RouteTraceEditResponse(BaseModel):

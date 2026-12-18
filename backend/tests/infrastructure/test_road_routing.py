@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from functools import partial
 from types import SimpleNamespace
@@ -132,7 +133,9 @@ async def test_should_agree_on_snapped_or_raw_geometry_for_preview_and_save(
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(route)) as provider:
         fetch = partial(road_router.fetch_road_route_geometry, client=provider)
-        monkeypatch.setattr(trips, "fetch_road_route_geometry", fetch)
+        monkeypatch.setattr(
+            trips, "preview_road_route", partial(road_router.preview_road_route, client=provider)
+        )
         monkeypatch.setattr(route_trace_repository, "fetch_road_route_geometry", fetch)
         preview = await _preview(app, taps)
         saved = await route_trace_repository._resolve_traced_coordinates(_corridor(), command)
@@ -170,15 +173,98 @@ async def test_should_not_invent_missing_vertices_or_reverse_bad_geometry(
         assert await road_router.fetch_road_route_geometry(waypoints, client=client) is None
 
 
-async def test_should_not_retry_rate_limited_routes_without_bearings() -> None:
-    def rate_limited(request: httpx.Request) -> httpx.Response:
+@pytest.mark.parametrize("status", [400, 429, 503])
+async def test_should_not_retry_invalid_or_rate_limited_routes_without_bearings(
+    status: int,
+) -> None:
+    def rejected(request: httpx.Request) -> httpx.Response:
         assert "bearings" in request.url.params
-        return httpx.Response(429)
+        return httpx.Response(status, json={"code": "InvalidOptions"})
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(rate_limited)) as client:
-        result = await road_router.fetch_road_route_geometry([_ORIGIN, _DESTINATION], client=client)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(rejected)) as client:
+        result = await road_router.fetch_road_route_geometry(
+            [_ORIGIN, _VIA, _DESTINATION], client=client
+        )
 
     assert result is None
+
+
+@pytest.mark.parametrize(
+    ("code", "index", "expected"),
+    [
+        ("NoSegment", "0", {"failure_reason": "no_segment", "unmatched_waypoint": 0}),
+        ("NoSegment", "1", {"failure_reason": "no_segment", "unmatched_waypoint": 1}),
+        ("NoSegment", "2", {"failure_reason": "no_segment"}),
+        ("NoSegment", "unknown", {"failure_reason": "no_segment"}),
+        ("NoRoute", "0", {"failure_reason": "no_route"}),
+        ("InvalidQuery", "0", {}),
+    ],
+)
+async def test_should_preserve_both_pins_and_report_only_confirmed_road_misses(
+    monkeypatch: pytest.MonkeyPatch, code: str, index: str, expected: dict[str, object]
+) -> None:
+    taps = [(6.972364, 5.412527), (3.565154, 6.469806)]
+    app = FastAPI()
+    app.state.settings = SimpleNamespace(road_routing_enabled=True, osrm_base_url=_OSRM_URL)
+    app.include_router(trips.routes_router)
+    requests: list[httpx.Request] = []
+
+    def miss(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        message = f"Could not find a matching segment for coordinate {index}"
+        return httpx.Response(400, json={"code": code, "message": message})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(miss)) as provider:
+        preview = partial(road_router.preview_road_route, client=provider)
+        monkeypatch.setattr(trips, "preview_road_route", preview)
+        response = await _preview(app, taps)
+    assert response == {
+        "coordinates": [list(pin) for pin in taps],
+        "snapped_to_roads": False,
+        **expected,
+    }
+    (request,) = requests
+    assert _requested_points(request) == taps
+    assert request.url.params["radiuses"] == "25;25"
+    assert "bearings" not in request.url.params
+
+
+async def test_should_keep_pins_without_reporting_a_miss_when_the_preview_deadline_expires(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    taps = [_ORIGIN, _VIA, _DESTINATION]
+    app = FastAPI()
+    app.state.settings = SimpleNamespace(road_routing_enabled=True, osrm_base_url=_OSRM_URL)
+    app.include_router(trips.routes_router)
+    monkeypatch.setattr(trips, "_PREVIEW_DEADLINE_SECONDS", 0.0)
+
+    async def delayed_route(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0)
+        return _route_response(taps, taps)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(delayed_route)) as provider:
+        preview = partial(road_router.preview_road_route, client=provider)
+        monkeypatch.setattr(trips, "preview_road_route", preview)
+        response = await _preview(app, taps)
+
+    assert response == {"coordinates": [list(pin) for pin in taps], "snapped_to_roads": False}
+
+
+async def test_should_use_one_directed_request_without_inventing_endpoint_headings() -> None:
+    taps = [(7.49972, 5.499131), (7.4821, 5.534458)]
+    road = [taps[0], (7.488493, 5.507493), taps[1]]
+    requests: list[httpx.Request] = []
+
+    def route(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return _route_response(taps, road)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(route)) as client:
+        result = await road_router.fetch_road_route_geometry(taps, client=client)
+    assert result and result.coordinates == road
+    (request,) = requests
+    assert "bearings" not in request.url.params
+    assert request.url.params["alternatives"] == "true"
 
 
 @pytest.mark.parametrize("is_split", [False, True])
