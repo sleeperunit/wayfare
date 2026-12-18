@@ -22,7 +22,8 @@ from wayfare.domain.places import (
 )
 
 _PLACE_FIELDS = (
-    "id, name, aliases, kind, latitude, longitude, state, locality, address, source, attribution"
+    "id, name, aliases, kind, latitude, longitude, state, locality, address, source, "
+    "attribution, district"
 )
 _MATCH_FIELDS = f"{_PLACE_FIELDS}, normalized_name"
 _OFFLINE_PAGE = text(f"""
@@ -196,4 +197,5 @@ def _place(row: RowMapping) -> Place:
         address=row["address"],
         source=row["source"],
         attribution=row["attribution"],
+        district=row["district"],
     )

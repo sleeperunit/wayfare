@@ -30,6 +30,7 @@ class Place:
     address: str
     source: str
     attribution: str
+    district: str = ""
 
 
 @dataclass(frozen=True, slots=True)
