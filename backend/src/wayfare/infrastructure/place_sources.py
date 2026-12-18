@@ -18,6 +18,17 @@ from wayfare.domain.places import Place, normalize_place
 Source = Literal["osm", "overture", "community"]
 _CREDIT = "© OpenStreetMap contributors"
 _MAX_LINE = 16 * 1024 * 1024
+_GENERIC_RESIDENTIAL_NAMES = {
+    "compound",
+    "name",
+    "residential",
+    "residential area",
+    "residential areas",
+    "residential building",
+    "village",
+    "unnamed",
+    "unknown",
+}
 _KINDS = (
     "amenity",
     "place",
@@ -168,7 +179,7 @@ def _osm_place(feature: object) -> SourcePlace | None:
     address = _address(fields)
     name = fields.get("name") or fields.get("name_en") or address
     coordinates = feature.get("geometry")
-    if not name or not isinstance(coordinates, dict):
+    if not name or not isinstance(coordinates, dict) or _is_unnamed_settlement(fields, name):
         return None
     geometry = shape(coordinates)
     if geometry.is_empty:
@@ -180,7 +191,7 @@ def _osm_place(feature: object) -> SourcePlace | None:
         kind=_osm_kind(fields, name),
         aliases=_aliases(fields, name),
         address=address if name != address else "",
-        locality=fields.get("addr_city") or fields.get("adm2_name", ""),
+        locality=fields.get("addr_city", ""),
         longitude=point.x,
         latitude=point.y,
         attribution=_CREDIT,
@@ -212,6 +223,14 @@ def _address(fields: dict[str, str]) -> str:
     if fields.get("name") or fields.get("name_en"):
         return street or ""
     return ""
+
+
+def _is_unnamed_settlement(fields: dict[str, str], name: str) -> bool:
+    if fields.get("landuse") != "residential" and "place" not in fields:
+        return False
+    normalized = normalize_place(name)
+    # Mapping campaign hashtags and generic polygon labels aren't place names.
+    return name.startswith("#") or len(normalized) < 2 or normalized in _GENERIC_RESIDENTIAL_NAMES
 
 
 def _osm_kind(fields: dict[str, str], name: str) -> str:

@@ -112,8 +112,22 @@ def test_should_skip_unlocatable_features_and_fall_back_to_english_or_address(
         _feature(_POINT, osm_id=2, other_tags={"name:en": "School"}, adm2_name="East"),
         _feature(_POINT, osm_id=3, other_tags={"addr:full": "23 Hill Road"}),
     )
-    assert (school.name, school.aliases, school.locality) == ("School", (), "East")
+    assert (school.name, school.aliases, school.locality) == ("School", (), "")
     assert (house.name, house.address) == ("23 Hill Road", "")
+
+
+def test_should_keep_named_settlements_without_campaign_tags_or_conflicting_lga_labels(
+    tmp_path: Path,
+) -> None:
+    (village,) = _osm_records(
+        tmp_path,
+        _feature(_POINT, osm_id=1, name="Village", place="village"),
+        _feature(_POINT, osm_id=2, name="Residential areas", landuse="residential"),
+        _feature(_POINT, osm_id=3, name="#mapping2026", landuse="residential"),
+        _feature(_POINT, osm_id=4, name="Hill Village", place="village", adm2_name="Old District"),
+    )
+    assert village.name == "Hill Village"
+    assert village.locality == ""
 
 
 def test_should_keep_streets_without_promoting_unnamed_buildings_or_conflicting_tags(
