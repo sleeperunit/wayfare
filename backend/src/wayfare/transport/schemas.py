@@ -293,6 +293,7 @@ class RouteTracePreviewRequest(BaseModel):
 
     waypoints: list[tuple[float, float]] = Field(min_length=2, max_length=60)
     snap_to_roads: bool = True
+    include_road_section: bool = False
 
     @field_validator("waypoints")
     @classmethod
@@ -312,6 +313,7 @@ class RouteTracePreviewResponse(BaseModel):
     snapped_to_roads: bool
     failure_reason: Literal["no_segment", "no_route"] | None = None
     unmatched_waypoint: int | None = Field(default=None, ge=0, lt=60)
+    road_section: list[tuple[float, float]] | None = Field(default=None, min_length=2)
 
 
 class RouteTraceEditResponse(BaseModel):

@@ -72,6 +72,18 @@ def compute_bearing_degrees(
     return (raw_degrees + 360.0) % 360.0
 
 
+def compute_waypoint_bearings(waypoints: Sequence[CoordinatePair]) -> list[int]:
+    """Estimate each ordered stop's compass bearing from its neighboring points."""
+    bearings: list[int] = []
+    last_index = len(waypoints) - 1
+    for index in range(len(waypoints)):
+        start_lon, start_lat = waypoints[max(0, index - 1)]
+        end_lon, end_lat = waypoints[min(last_index, index + 1)]
+        bearing = compute_bearing_degrees(start_lat, start_lon, end_lat, end_lon)
+        bearings.append(round(bearing) % 360)
+    return bearings
+
+
 def angular_difference_degrees(first_angle: float, second_angle: float) -> float:
     """Return smallest unsigned angular difference between two headings in degrees."""
     raw_diff = abs(first_angle - second_angle) % 360.0

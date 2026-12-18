@@ -159,6 +159,7 @@ async def preview_traced_route_geometry(
                 base_url=str(settings.osrm_base_url),
                 timeout_seconds=3.5,
                 simplify_tolerance=TRACE_SIMPLIFY_DEGREES,
+                include_road_section=payload.include_road_section,
             )
     except TimeoutError:
         _LOGGER.warning("road_preview_deadline_exceeded")
@@ -169,6 +170,7 @@ async def preview_traced_route_geometry(
             snapped_to_roads=False,
             failure_reason=routed.reason,
             unmatched_waypoint=routed.waypoint_index,
+            road_section=routed.road_section,
         )
     if routed is None or len(routed.coordinates) < 2:
         return fallback

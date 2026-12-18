@@ -12,14 +12,19 @@ import httpx
 import structlog
 from shapely.geometry import LineString
 
-from wayfare.domain.geometry_utils import haversine_meters
+from wayfare.domain.geometry_utils import (
+    compute_waypoint_bearings,
+    haversine_meters,
+    polyline_length_meters,
+)
 from wayfare.domain.map_matching import MAX_SNAP_OFFSET_METERS
 from wayfare.domain.models import CoordinatePair, TracePoint
 
 _LOGGER = structlog.get_logger(__name__)
 DEFAULT_SIMPLIFY_DEGREES = 0.000018  # ~2 m at the equator
 TRACE_SIMPLIFY_DEGREES = 0.000009  # ~1 m for rider-traced turns
-MAX_WAYPOINT_SNAP_METERS = 25  # Pack endpoints must stay within 25 m of their landmarks.
+MAX_WAYPOINT_SNAP_METERS = 25
+_MAX_ACCESS_GAP_METERS = 250  # Display only, never used to snap a pin or save a trace.
 USER_AGENT_HEADER = {"User-Agent": "wayfare-open-transit/0.1 (ODbL-1.0)"}
 
 
@@ -39,6 +44,7 @@ class RoadRouteMiss:
 
     reason: Literal["no_segment", "no_route"]
     waypoint_index: int | None = None
+    road_section: list[CoordinatePair] | None = None
 
 
 def simplify_road_coordinates(
@@ -53,19 +59,6 @@ def simplify_road_coordinates(
     if len(raw_pairs) < 2:
         raw_pairs = [coordinates[0], coordinates[-1]]
     return [(round(float(pair[0]), 6), round(float(pair[1]), 6)) for pair in raw_pairs]
-
-
-def compute_waypoint_bearings(waypoints: Sequence[CoordinatePair]) -> list[int]:
-    """Compute forward compass azimuths (0..359 deg) so divided highways snap the right lane."""
-    count = len(waypoints)
-    if count < 2:
-        return [0] * count
-    azimuths: list[int] = []
-    for idx in range(count):
-        prev_pt = waypoints[max(0, idx - 1)]
-        next_pt = waypoints[min(count - 1, idx + 1)]
-        azimuths.append(_azimuth_degrees(prev_pt, next_pt))
-    return azimuths
 
 
 async def snap_point_to_road(
@@ -115,12 +108,18 @@ async def preview_road_route(
     base_url: str,
     timeout_seconds: float,
     simplify_tolerance: float,
+    include_road_section: bool = False,
     client: httpx.AsyncClient | None = None,
 ) -> RoadRouteResult | RoadRouteMiss | None:
     """Return directed geometry, a definite provider miss, or None if unavailable."""
     if len(waypoints) < 2:
         return None
-    url = _route_url(base_url, waypoints)
+    radius = MAX_WAYPOINT_SNAP_METERS
+    if include_road_section and len(waypoints) == 2:
+        # A single lookup can also find the road-only portion. Reject large gaps on short trips.
+        gap_limit = min(_MAX_ACCESS_GAP_METERS, int(polyline_length_meters(waypoints) / 10))
+        radius = max(radius, gap_limit)
+    url = _route_url(base_url, waypoints, radius)
     directional = None
     # Two pins establish travel order, not the headings of the roads at either end.
     if len(waypoints) > 2:
@@ -134,7 +133,13 @@ async def preview_road_route(
             return directional
     payload = await _get_json(url, timeout_seconds=timeout_seconds, client=client)
     plain = _parse_route(payload, waypoints, simplify_tolerance)
-    return _best_route([directional, plain]) or _road_miss(payload, len(waypoints))
+    best = _best_route([directional, plain])
+    if best or radius == MAX_WAYPOINT_SNAP_METERS:
+        return best or _road_miss(payload, len(waypoints))
+    section = _parse_route(payload, waypoints, simplify_tolerance, radius)
+    if not section:
+        return _road_miss(payload, len(waypoints))
+    return _partial_preview(waypoints, section.coordinates)
 
 
 async def snap_trace_to_roads(
@@ -164,9 +169,9 @@ async def snap_trace_to_roads(
     return _route_coordinates(matchings[0], snapped, TRACE_SIMPLIFY_DEGREES)
 
 
-def _route_url(base_url: str, waypoints: Sequence[CoordinatePair]) -> str:
+def _route_url(base_url: str, waypoints: Sequence[CoordinatePair], radius: int) -> str:
     coordinates = ";".join(f"{lon:.6f},{lat:.6f}" for lon, lat in waypoints)
-    radiuses = ";".join([str(MAX_WAYPOINT_SNAP_METERS)] * len(waypoints))
+    radiuses = ";".join([str(radius)] * len(waypoints))
     url = (
         f"{base_url.rstrip('/')}/route/v1/driving/{coordinates}"
         "?overview=full&geometries=geojson&steps=true&continue_straight=true"
@@ -242,15 +247,17 @@ def _snap_locations(
     return locations
 
 
-def _azimuth_degrees(origin: CoordinatePair, target: CoordinatePair) -> int:
-    lon1, lat1 = math.radians(origin[0]), math.radians(origin[1])
-    lon2, lat2 = math.radians(target[0]), math.radians(target[1])
-    delta_lon = lon2 - lon1
-    sin_term = math.sin(delta_lon) * math.cos(lat2)
-    cos_term = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(
-        delta_lon
-    )
-    return round((math.degrees(math.atan2(sin_term, cos_term)) + 360.0) % 360.0) % 360
+def _partial_preview(
+    pins: Sequence[CoordinatePair], section: list[CoordinatePair]
+) -> RoadRouteMiss | None:
+    gaps = [
+        index
+        for index, point in enumerate((section[0], section[-1]))
+        if polyline_length_meters((pins[index], point)) > MAX_WAYPOINT_SNAP_METERS
+    ]
+    if not gaps:
+        return None
+    return RoadRouteMiss("no_segment", gaps[0] if len(gaps) == 1 else None, section)
 
 
 def _downsample_trace(points: Sequence[TracePoint], max_points: int) -> list[TracePoint]:
@@ -263,11 +270,12 @@ def _parse_route(
     payload: dict[str, object] | None,
     requested: Sequence[CoordinatePair],
     simplify_tolerance: float,
+    limit_meters: int = MAX_WAYPOINT_SNAP_METERS,
 ) -> RoadRouteResult | None:
     if payload is None or payload.get("code") != "Ok":
         return None
     entries = payload.get("routes")
-    snapped = _snap_locations(payload.get("waypoints"), requested, MAX_WAYPOINT_SNAP_METERS)
+    snapped = _snap_locations(payload.get("waypoints"), requested, limit_meters)
     if not isinstance(entries, list) or snapped is None:
         return None
     return _best_route(
