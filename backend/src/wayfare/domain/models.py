@@ -196,6 +196,7 @@ class CorridorEdge:
     headway_minutes: int
     coordinates: tuple[CoordinatePair, ...] = ()
     verification_status: str = "seeded"
+    intermediate_stop_slugs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

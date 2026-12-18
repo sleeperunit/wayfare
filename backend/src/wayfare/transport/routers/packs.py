@@ -12,6 +12,7 @@ from wayfare.infrastructure.pack_compiler import (
     export_geojson_feature_collection,
     export_gtfs_frequency_zip,
 )
+from wayfare.infrastructure.pack_metadata import public_pack_metadata
 from wayfare.infrastructure.repositories.transit_repository import (
     list_city_packs,
     load_pack_graph,
@@ -35,7 +36,7 @@ async def list_available_packs(
             "currency_code": pack.currency_code,
             "currency_symbol": pack.currency_symbol,
             "timezone": pack.timezone,
-            "metadata": pack.metadata_json,
+            "metadata": public_pack_metadata(pack.metadata_json),
         }
         for pack in pack_rows
     ]

@@ -14,6 +14,7 @@ from geoalchemy2.shape import to_shape
 from shapely.geometry import LineString, Point
 
 from wayfare.infrastructure.orm_models import CityPackRecord, CorridorRecord, StopZoneRecord
+from wayfare.infrastructure.pack_metadata import declared_stop_slugs, public_pack_metadata
 
 JsonDict = dict[str, object]
 
@@ -41,10 +42,11 @@ def compile_offline_bundle(
         "currency_code": pack_record.currency_code,
         "currency_symbol": pack_record.currency_symbol,
         "timezone": pack_record.timezone,
-        "metadata": pack_record.metadata_json,
+        "metadata": public_pack_metadata(pack_record.metadata_json),
         "stops": [_serialize_stop_bundle(stop) for stop in stop_records],
         "corridors": [
-            _serialize_corridor_bundle(corridor, stops_by_id) for corridor in corridor_records
+            _serialize_corridor_bundle(corridor, stops_by_id, pack_record.metadata_json)
+            for corridor in corridor_records
         ],
     }
     digest = hashlib.sha256(
@@ -158,6 +160,7 @@ def _serialize_stop_bundle(stop: StopZoneRecord) -> JsonDict:
 def _serialize_corridor_bundle(
     corridor: CorridorRecord,
     stops_by_id: dict[UUID, StopZoneRecord],
+    metadata: JsonDict,
 ) -> JsonDict:
     line_shape = to_shape(corridor.path_geom)
     assert isinstance(line_shape, LineString)
@@ -168,6 +171,7 @@ def _serialize_corridor_bundle(
         "slug": corridor.slug,
         "origin_slug": origin_stop.slug,
         "destination_slug": destination_stop.slug,
+        "intermediate_stop_slugs": list(declared_stop_slugs(metadata, corridor)),
         "callout_label": corridor.callout_label,
         "vehicle_modes": corridor.vehicle_modes,
         "coordinates": [

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from wayfare.domain.geometry_utils import haversine_meters
 from wayfare.domain.models import CoordinatePair, CorridorEdge, StopZoneNode
 
-INTERMEDIATE_STOP_SNAP_METERS = 165.0
+INTERMEDIATE_STOP_SNAP_METERS = 25.0
 WALKING_SPEED_MPS = 1.25
 
 
@@ -208,35 +208,33 @@ def _ordered_stops_along_corridor(
     stop_by_slug: dict[str, StopZoneNode],
 ) -> list[tuple[int, str]]:
     last_idx = max(1, len(corridor.coordinates) - 1)
-    is_nationwide_trunk = corridor.slug.startswith(("sw-", "ss-", "se-", "nc-", "nw-", "ne-"))
-    if len(corridor.coordinates) < 3 or is_nationwide_trunk:
-        return [(0, corridor.origin_slug), (last_idx, corridor.destination_slug)]
-    matched_midpoints: list[tuple[int, str]] = []
-    for stop in stop_by_slug.values():
-        if stop.slug in (corridor.origin_slug, corridor.destination_slug):
-            continue
-        vertex_idx = _closest_interior_vertex(corridor.coordinates, stop)
-        if vertex_idx is not None:
-            matched_midpoints.append((vertex_idx, stop.slug))
-    matched_midpoints.sort(key=lambda item: item[0])
-    seen_slugs = {corridor.origin_slug, corridor.destination_slug}
-    deduped = [(v_idx, slug) for v_idx, slug in matched_midpoints if slug not in seen_slugs]
-    return [(0, corridor.origin_slug), *deduped, (last_idx, corridor.destination_slug)]
+    endpoints = [(0, corridor.origin_slug), (last_idx, corridor.destination_slug)]
+    if not corridor.intermediate_stop_slugs or corridor.verification_status == "community_traced":
+        return endpoints
+    chain = [endpoints[0]]
+    seen = {corridor.origin_slug, corridor.destination_slug}
+    for slug in corridor.intermediate_stop_slugs:
+        stop = stop_by_slug.get(slug)
+        if stop is None or slug in seen:
+            return endpoints
+        vertex = _next_stop_vertex(corridor.coordinates, stop, chain[-1][0] + 1)
+        if vertex is None:
+            # A partial or reordered chain would advertise service the seed did not declare.
+            return endpoints
+        chain.append((vertex, slug))
+        seen.add(slug)
+    return [*chain, endpoints[-1]]
 
 
-def _closest_interior_vertex(
-    coords: Sequence[CoordinatePair],
-    stop: StopZoneNode,
+def _next_stop_vertex(
+    coordinates: Sequence[CoordinatePair], stop: StopZoneNode, start_index: int
 ) -> int | None:
-    best_idx: int | None = None
-    best_dist = INTERMEDIATE_STOP_SNAP_METERS
-    for idx in range(1, len(coords) - 1):
-        lon_val, lat_val = coords[idx]
-        dist = haversine_meters(stop.latitude, stop.longitude, lat_val, lon_val)
-        if dist <= best_dist:
-            best_dist = dist
-            best_idx = idx
-    return best_idx
+    for index in range(start_index, len(coordinates) - 1):
+        longitude, latitude = coordinates[index]
+        offset = haversine_meters(stop.latitude, stop.longitude, latitude, longitude)
+        if offset <= INTERMEDIATE_STOP_SNAP_METERS:
+            return index
+    return None
 
 
 def _ensure_bidirectional_transit(

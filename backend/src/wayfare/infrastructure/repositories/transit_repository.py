@@ -38,6 +38,7 @@ from wayfare.infrastructure.orm_models import (
     StopZoneRecord,
     TripSubmissionRecord,
 )
+from wayfare.infrastructure.pack_metadata import declared_stop_slugs
 from wayfare.infrastructure.repositories.corridor_matching import (
     match_or_create_corridor_by_labels,
     select_corridors_by_labels,
@@ -84,18 +85,24 @@ async def load_routing_inputs(
     pack_id: str | None = None,
 ) -> tuple[list[StopZoneNode], list[CorridorEdge], list[CorridorGeometry]]:
     """Load pure-domain stop nodes, routing edges, and map-matching polylines."""
+    metadata_stmt = select(CityPackRecord.pack_id, CityPackRecord.metadata_json)
     stops_stmt = select(StopZoneRecord)
     corridors_stmt = select(CorridorRecord).options(
         joinedload(CorridorRecord.origin_stop),
         joinedload(CorridorRecord.destination_stop),
     )
     if pack_id is not None:
+        metadata_stmt = metadata_stmt.where(CityPackRecord.pack_id == pack_id)
         stops_stmt = stops_stmt.where(StopZoneRecord.pack_id == pack_id)
         corridors_stmt = corridors_stmt.where(CorridorRecord.pack_id == pack_id)
     stop_rows = (await session.scalars(stops_stmt)).all()
     corridor_rows = (await session.scalars(corridors_stmt)).all()
     stop_nodes = [to_stop_node(stop) for stop in stop_rows]
-    corridor_edges = [_to_corridor_edge(corridor) for corridor in corridor_rows]
+    metadata_by_pack = {key: metadata for key, metadata in await session.execute(metadata_stmt)}
+    corridor_edges = [
+        _to_corridor_edge(corridor, metadata_by_pack.get(corridor.pack_id, {}))
+        for corridor in corridor_rows
+    ]
     geometries = [_to_corridor_geometry(corridor) for corridor in corridor_rows]
     return stop_nodes, corridor_edges, geometries
 
@@ -337,7 +344,7 @@ async def _refresh_corridor_stats(
     corridor.updated_at = datetime.now(UTC)
 
 
-def _to_corridor_edge(corridor: CorridorRecord) -> CorridorEdge:
+def _to_corridor_edge(corridor: CorridorRecord, metadata: dict[str, object]) -> CorridorEdge:
     line_shape = to_shape(corridor.path_geom)
     assert isinstance(line_shape, LineString)
     coords = tuple((float(lon_val), float(lat_val)) for lon_val, lat_val in line_shape.coords)
@@ -354,6 +361,7 @@ def _to_corridor_edge(corridor: CorridorRecord) -> CorridorEdge:
         headway_minutes=corridor.headway_minutes,
         coordinates=coords,
         verification_status=corridor.verification_status,
+        intermediate_stop_slugs=declared_stop_slugs(metadata, corridor),
     )
 
 

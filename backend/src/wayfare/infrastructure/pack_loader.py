@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wayfare.domain.exceptions import PackValidationError
 from wayfare.domain.models import CoordinatePair
 from wayfare.infrastructure.orm_models import CityPackRecord, CorridorRecord, StopZoneRecord
+from wayfare.infrastructure.pack_metadata import CORRIDOR_STOPS_KEY
 
 JsonDict = dict[str, object]
 
@@ -119,6 +120,10 @@ async def _upsert_pack_header(session: AsyncSession, pack_payload: JsonDict) -> 
         "country_code": pack_payload["country_code"],
         "bounding_box": bbox_dict,
         "vehicle_modes": pack_payload["vehicle_modes"],
+        CORRIDOR_STOPS_KEY: {
+            str(corridor["slug"]): _expect_str_list(corridor.get("intermediate_stop_slugs"))
+            for corridor in _expect_dict_list(pack_payload.get("seed_corridors"))
+        },
     }
     if existing is None:
         session.add(
@@ -140,7 +145,7 @@ async def _upsert_pack_header(session: AsyncSession, pack_payload: JsonDict) -> 
     existing.currency_symbol = str(pack_payload["currency_symbol"])
     existing.timezone = str(pack_payload["timezone"])
     existing.bbox_geom = WKTElement(bbox_wkt, srid=4326)
-    existing.metadata_json = metadata
+    existing.metadata_json = {**existing.metadata_json, **metadata}
 
 
 async def _upsert_stop_zones(
@@ -252,12 +257,13 @@ def _update_corridor_record(
     line_wkt: str,
     h3_cells: list[str],
 ) -> None:
+    if record.verification_status == "community_traced":
+        return
     record.origin_stop_id = origin_id
     record.destination_stop_id = destination_id
     record.vehicle_modes = _expect_str_list(corridor.get("vehicle_modes"))
-    if record.verification_status != "community_traced":
-        record.path_geom = WKTElement(line_wkt, srid=4326)
-        record.h3_cells_res8 = h3_cells
+    record.path_geom = WKTElement(line_wkt, srid=4326)
+    record.h3_cells_res8 = h3_cells
     if record.verification_status == "seeded":
         record.callout_label = str(corridor["callout_label"])
         record.off_peak_fare_min = _as_int(corridor["off_peak_fare_min"])

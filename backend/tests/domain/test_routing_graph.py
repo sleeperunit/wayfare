@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from wayfare.domain.models import CorridorEdge, StopZoneNode, VehicleMode
+from wayfare.domain.routing_edges import build_routing_adjacency
 from wayfare.domain.routing_graph import find_itineraries, resolve_stop_candidates
 
 _PACKS_DIR = Path(__file__).resolve().parents[3] / "packs"
@@ -44,9 +45,61 @@ def _load_all_pack_graph() -> tuple[list[StopZoneNode], list[CorridorEdge]]:
                     fare_max=int(edge["peak_fare_max"]),
                     estimated_minutes=int(edge["estimated_minutes"]),
                     headway_minutes=int(edge["headway_minutes"]),
+                    coordinates=tuple((lon, lat) for lon, lat in edge["coordinates"]),
+                    intermediate_stop_slugs=tuple(edge["intermediate_stop_slugs"]),
                 )
             )
     return stops, corridors
+
+
+@pytest.mark.parametrize(
+    ("declared", "latitude", "status", "expected"),
+    [
+        (("first", "second"), 5.00022, "seeded", ["first", "second", "end"]),
+        (("second",), 5.0, "verified", ["second", "end"]),
+        ((), 5.0, "seeded", ["end"]),
+        (("first", "second"), 5.00023, "seeded", ["end"]),
+        (("second", "first"), 5.0, "seeded", ["end"]),
+        (("first", "missing"), 5.0, "seeded", ["end"]),
+        (("first", "same-vertex"), 5.0, "seeded", ["end"]),
+        (("first", "second"), 5.0, "community_traced", ["end"]),
+    ],
+)
+def test_should_only_serve_declared_stops_at_distinct_ordered_interior_vertices(
+    declared: tuple[str, ...], latitude: float, status: str, expected: list[str]
+) -> None:
+    stop_positions = {
+        "start": (7.0, 5.0),
+        "first": (7.01, latitude),
+        "same-vertex": (7.01, 5.0),
+        "second": (7.02, 5.0),
+        "end": (7.03, 5.0),
+    }
+    stops = {
+        slug: StopZoneNode(slug, slug, (), lat, lon, "Board here", "city")
+        for slug, (lon, lat) in stop_positions.items()
+    }
+    corridor = CorridorEdge(
+        slug="sw-express",
+        origin_slug="start",
+        destination_slug="end",
+        callout_label="Express",
+        vehicle_modes=(VehicleMode.BUS,),
+        fare_min=300,
+        fare_max=600,
+        estimated_minutes=30,
+        headway_minutes=10,
+        coordinates=((7.0, 5.0), (7.01, 5.0), (7.02, 5.0), (7.03, 5.0)),
+        verification_status=status,
+        intermediate_stop_slugs=declared,
+    )
+
+    graph = build_routing_adjacency(stops, [corridor], max_walk_meters=0)
+
+    assert [edge.destination_slug for edge in graph["start"]] == expected
+    assert not graph["same-vertex"]
+    assert graph["start"][-1].fare_max == 600
+    assert graph["start"][-1].is_community_traced == (status == "community_traced")
 
 
 def test_should_route_choba_to_mile1_as_single_direct_itinerary() -> None:

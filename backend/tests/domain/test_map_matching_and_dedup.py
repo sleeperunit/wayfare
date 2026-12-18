@@ -144,9 +144,10 @@ def test_should_have_road_aligned_polylines_and_pinned_stops_across_all_packs() 
             )
             assert haversine_meters(orig_lat, orig_lon, coords[0][1], coords[0][0]) <= 25.0
             assert haversine_meters(dest_lat, dest_lon, coords[-1][1], coords[-1][0]) <= 25.0
+            interior = iter(coords[1:-1])
             for mid_slug in corr["intermediate_stop_slugs"]:
                 mid_lon, mid_lat = stops[mid_slug]
-                min_dist = min(
-                    haversine_meters(mid_lat, mid_lon, pt_lat, pt_lon) for pt_lon, pt_lat in coords
-                )
-                assert min_dist <= 150.0, f"{mid_slug} not near road polyline {corr['slug']}"
+                assert any(
+                    haversine_meters(mid_lat, mid_lon, pt_lat, pt_lon) <= 25.0
+                    for pt_lon, pt_lat in interior
+                ), f"{mid_slug} missing or out of order on {corr['slug']}"
