@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fareEndpoints, resolveSearchPins } from "./api/route_endpoints";
 import { snapWaypointsToStreets, type LonLatPair } from "./api/road_snapper";
-import { findOfflineItineraries, type CustomEndpointPin } from "./domain/offline_router";
+import { MAX_PIN_WALK_METERS } from "./domain/offline_graph";
+import { findOfflineItineraries, haversineDistanceMeters, type CustomEndpointPin } from "./domain/offline_router";
 import type { NigeriaStateMeta } from "./packs/nigeria_states";
 import { loadLastRoute, saveLastRoute, type RouteSelection } from "./storage/route_selection";
 import type { CompiledCityPack, ItineraryResult, StopZoneItem } from "./types";
@@ -143,9 +144,12 @@ async function refinePinnedRoute(
   route: RouteSelection, stops: readonly StopZoneItem[], signal: AbortSignal,
   dispatch: (coordinates: readonly LonLatPair[]) => void,
 ): Promise<void> {
-  if (!navigator.onLine || (!route.originPin && !route.destinationPin)) return;
+  if (!navigator.onLine || ![route.originPin, route.destinationPin].some((pin) => pin && !pin.stopSlug)) return;
   const { origin, destination } = fareEndpoints(route, stops, null);
   if (!origin.coordinates || !destination.coordinates) return;
+  const [startLon, startLat] = origin.coordinates;
+  const [endLon, endLat] = destination.coordinates;
+  if (haversineDistanceMeters(startLat, startLon, endLat, endLon) <= MAX_PIN_WALK_METERS) return;
   const snapped = await snapWaypointsToStreets([origin.coordinates, destination.coordinates], signal);
   if (!signal.aborted && snapped.didSnap) dispatch(snapped.coordinates);
 }

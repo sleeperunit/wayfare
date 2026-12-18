@@ -27,12 +27,13 @@ export type Adjacency = ReadonlyMap<string, readonly GraphEdge[]>;
 
 const EARTH_RADIUS_METERS = 6_371_000;
 const MAX_WALK_TRANSFER_METERS = 450;
-const INTERMEDIATE_STOP_SNAP_METERS = 165;
+const INTERMEDIATE_STOP_SNAP_METERS = 25;
 const MIN_MEASURABLE_ROAD_METERS = 10;
 const MIN_SEGMENT_FRACTION = 0.08;
 const MIN_SEGMENT_MINUTES = 4;
 const FARE_INCREMENT = 50;
 export const WALK_METERS_PER_MINUTE = 75;
+export const MAX_PIN_WALK_METERS = 700;
 
 export function haversineDistanceMeters(
   originLat: number,
@@ -112,13 +113,7 @@ function buildCorridorChain(
   const origin = stopBySlug.get(corridor.origin_slug);
   const destination = stopBySlug.get(corridor.destination_slug);
   if (!origin || !destination) return null;
-  const intermediate: CorridorStop[] = [];
-  for (const stop of stopBySlug.values()) {
-    if (stop === origin || stop === destination || !packStopSlugs.has(stop.slug)) continue;
-    const vertexIndex = nearestInteriorVertex(stop, corridor.coordinates);
-    if (vertexIndex !== null) intermediate.push({ stop, vertexIndex });
-  }
-  intermediate.sort((left, right) => left.vertexIndex - right.vertexIndex);
+  const intermediate = declaredStops(corridor, packStopSlugs, stopBySlug);
   return {
     corridor,
     stops: [
@@ -130,22 +125,30 @@ function buildCorridorChain(
   };
 }
 
-function nearestInteriorVertex(
-  stop: StopZoneItem,
-  coordinates: CorridorItem["coordinates"],
-): number | null {
-  let bestIndex: number | null = null;
-  let bestMeters = INTERMEDIATE_STOP_SNAP_METERS;
-  for (let index = 1; index < coordinates.length - 1; index += 1) {
-    const vertex = coordinates[index];
-    if (!vertex) continue;
-    const meters = haversineDistanceMeters(stop.latitude, stop.longitude, vertex[1], vertex[0]);
-    if (meters <= bestMeters) {
-      bestMeters = meters;
-      bestIndex = index;
-    }
+function declaredStops(
+  corridor: CorridorItem, packStopSlugs: ReadonlySet<string>, stopBySlug: ReadonlyMap<string, StopZoneItem>,
+): CorridorStop[] {
+  if (corridor.verification_status === "community_traced") return [];
+  const seen = new Set([corridor.origin_slug, corridor.destination_slug]);
+  const intermediate: CorridorStop[] = [];
+  let vertexIndex = 0;
+  for (const slug of corridor.intermediate_stop_slugs ?? []) {
+    const stop = stopBySlug.get(slug);
+    if (!stop || !packStopSlugs.has(slug) || seen.has(slug)) return [];
+    seen.add(slug);
+    vertexIndex = nextStopVertex(stop, corridor.coordinates, vertexIndex + 1);
+    if (vertexIndex < 0) return [];
+    intermediate.push({ stop, vertexIndex });
   }
-  return bestIndex;
+  return intermediate;
+}
+
+function nextStopVertex(stop: StopZoneItem, coordinates: CorridorItem["coordinates"], start: number): number {
+  for (let index = start; index < coordinates.length - 1; index += 1) {
+    const [lon, lat] = coordinates[index]!;
+    if (haversineDistanceMeters(stop.latitude, stop.longitude, lat, lon) <= INTERMEDIATE_STOP_SNAP_METERS) return index;
+  }
+  return -1;
 }
 
 function cumulativePolylineMeters(coordinates: CorridorItem["coordinates"]): number[] {
@@ -190,8 +193,13 @@ function addSegment(
 
   const fraction = isFullSpan ? null : segmentFraction(chain, start, end);
   const leg = transitLeg(corridor, origin, destination, fraction);
+  const waypoints = stops.slice(start, end + 1).map(({ stop }) => [stop.longitude, stop.latitude] as const);
   outgoing.set(destination.stop.slug, {
-    leg,
+    leg: {
+      ...leg,
+      isInferred: !isFullSpan,
+      roadWaypoints: source === "community_traced" ? undefined : waypoints,
+    },
     distanceMeters: polylineDistanceMeters(leg.coordinates),
     source,
   });
@@ -267,6 +275,7 @@ function addMissingReturnEdges(
     for (const { leg, distanceMeters } of outgoing.values()) {
       if (transit.get(leg.destinationSlug)!.has(leg.originSlug)) continue;
       const returnOrigin = stopBySlug.get(leg.destinationSlug)!;
+      const endpoints = stopPair(returnOrigin, stopBySlug.get(leg.originSlug)!);
       adjacency.get(returnOrigin.slug)!.push({
         source: "inferred",
         distanceMeters,
@@ -278,7 +287,10 @@ function addMissingReturnEdges(
           destinationName: leg.originName,
           calloutLabel: "",
           boardingHint: returnOrigin.boarding_hint,
-          coordinates: [...leg.coordinates].reverse(),
+          corridorSlug: null,
+          isInferred: true,
+          roadWaypoints: endpoints,
+          coordinates: endpoints,
         },
       });
     }
@@ -323,7 +335,7 @@ function makeWalkEdge(origin: StopZoneItem, target: StopZoneItem, distanceMeters
       fareMin: 0,
       fareMax: 0,
       estimatedMinutes: walkMinutes,
-      boardingHint: `Walk ~${walkMinutes} min to ${target.name}`,
+      boardingHint: `About ${Math.round(distanceMeters)} m in a straight line. Check pedestrian access.`,
       coordinates: stopPair(origin, target),
     },
   };

@@ -116,6 +116,7 @@ docker compose up -d --build
 | `SURVEY_SCHEDULER_INTERVAL_SECONDS` | No | `1200` | Interval between background survey cycles |
 | `ROAD_ROUTING_ENABLED` | No | `true` | Enables server-side OSRM street snapping for traced routes |
 | `OSRM_BASE_URL` | No | `https://router.project-osrm.org` | OSRM HTTP routing base URL (point to self-hosted OSRM in high-volume prod) |
+| `VITE_OSRM_BASE_URL` | No | `https://router.project-osrm.org` | Browser fallback for static deployments when the preview API returns 404. Road preview sends ordered coordinates to the configured routing service. Dashed lines on Street Map are approximate, not directions. |
 | `VITE_PHOTON_URL` | No | `https://photon.komoot.io/api/` | Photon-compatible search endpoint. The [demo server](https://github.com/komoot/photon#demo-server) is for very occasional searches only. Use a managed or self-hosted instance for production. The browser sends typed search text and the selected state's center, not a GPS bias. |
 | `VITE_API_BASE_URL` | No | `""` | Frontend build-time API origin when hosting PWA and API on separate domains |
 | `VITE_GITHUB_REPO_URL` | No | `https://github.com/sleeperunit/wayfare` | Frontend build-time GitHub repository URL for the topbar link and star button |

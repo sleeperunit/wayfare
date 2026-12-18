@@ -1,4 +1,4 @@
-import { haversineDistanceMeters } from "../domain/offline_graph";
+import { haversineDistanceMeters, MAX_PIN_WALK_METERS } from "../domain/offline_graph";
 import type { CustomEndpointPin } from "../domain/offline_router";
 import { normalizePlaceText } from "../domain/place_matching";
 import type { NigeriaStateMeta } from "../packs/nigeria_states";
@@ -11,7 +11,6 @@ export interface MapPlaceSuggestion {
   readonly latitude: number;
   readonly longitude: number;
   readonly nearestStop: StopZoneItem | null;
-  readonly distanceToStopMeters: number | null;
 }
 
 interface PhotonFeature {
@@ -23,7 +22,7 @@ interface PhotonFeature {
   };
 }
 
-type Place = Omit<MapPlaceSuggestion, "nearestStop" | "distanceToStopMeters">;
+type Place = Omit<MapPlaceSuggestion, "nearestStop">;
 const PHOTON_URL = import.meta.env.VITE_PHOTON_URL?.trim() || "https://photon.komoot.io/api/";
 const TIMEOUT_MS = 6_000;
 const CACHE_TTL_MS = 300_000;
@@ -45,7 +44,7 @@ export async function searchNearbyMapPlaces(
     url.searchParams.set("zoom", "9");
   }
   const places = await lookup(url.href, query, signal);
-  return places.map((place) => ({ ...place, ...nearbyStop(place, stops) }));
+  return places.map((place) => ({ ...place, nearestStop: nearbyStop(place, stops) }));
 }
 
 export function placePin(place: MapPlaceSuggestion): CustomEndpointPin {
@@ -116,14 +115,14 @@ function parsePlace(feature: PhotonFeature): Place | null {
   };
 }
 
-function nearbyStop(place: Place, stops: readonly StopZoneItem[]) {
+function nearbyStop(place: Place, stops: readonly StopZoneItem[]): StopZoneItem | null {
   let nearestStop: StopZoneItem | null = null;
-  let closest = 700;
+  let closest = MAX_PIN_WALK_METERS;
   for (const stop of stops) {
     const meters = haversineDistanceMeters(place.latitude, place.longitude, stop.latitude, stop.longitude);
     if (meters > closest) continue;
     closest = meters;
     nearestStop = stop;
   }
-  return { nearestStop, distanceToStopMeters: nearestStop ? Math.round(closest) : null };
+  return nearestStop;
 }

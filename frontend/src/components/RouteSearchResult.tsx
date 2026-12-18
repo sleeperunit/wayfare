@@ -126,8 +126,14 @@ function RouteSummary({ itinerary, currencySymbol, fareStatus }: RouteSummaryPro
         </div>
         <RouteFare itinerary={itinerary} currencySymbol={currencySymbol} fareStatus={fareStatus} />
       </div>
-      {isEstimated && fareStatus !== "walking" ? (
+      {(isEstimated || itinerary.legs.some((leg) => leg.isInferred)) && fareStatus !== "walking" ? (
         <div className="boarding-note">Service is not confirmed. Check with the driver before boarding.</div>
+      ) : null}
+      {itinerary.legs.some((leg) => leg.hasRoadPreview) ? (
+        <div className="boarding-note">Driving route only, not a verified transit route.</div>
+      ) : null}
+      {itinerary.legs.some((leg) => leg.legKind === "transit" && !leg.corridorSlug && !leg.hasRoadPreview) ? (
+        <div className="boarding-note">Dashed paths are estimates, not road directions.</div>
       ) : null}
       {fareStatus === "partial" ? (
         <div className="boarding-note">Part of this trip has no fare yet.</div>

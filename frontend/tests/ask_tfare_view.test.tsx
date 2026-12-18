@@ -317,7 +317,7 @@ function expectNoRouteActions(): void {
 function mapPlace(label: string): geocoder.MapPlaceSuggestion {
   return {
     id: label, label, areaHint: park.zone_name, latitude: park.latitude, longitude: park.longitude,
-    nearestStop: park, distanceToStopMeters: 0,
+    nearestStop: park,
   };
 }
 

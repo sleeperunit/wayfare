@@ -134,6 +134,9 @@ function isCorridor(corridor: unknown): boolean {
   if (!isRecord(corridor)) return false;
   return (
     [corridor.slug, corridor.origin_slug, corridor.destination_slug].every(isNonBlankString) &&
+    (corridor.intermediate_stop_slugs === undefined || (
+      Array.isArray(corridor.intermediate_stop_slugs) && corridor.intermediate_stop_slugs.every(isNonBlankString)
+    )) &&
     typeof corridor.callout_label === "string" &&
     Array.isArray(corridor.vehicle_modes) &&
     corridor.vehicle_modes.length > 0 &&

@@ -5,6 +5,7 @@ import {
   collectStopsAndScopedCorridors,
   type GraphEdge,
   haversineDistanceMeters,
+  MAX_PIN_WALK_METERS,
   polylineDistanceMeters,
   WALK_METERS_PER_MINUTE,
 } from "./offline_graph";
@@ -49,12 +50,9 @@ const TRANSFER_COST = 5;
 const STITCH_DISTANCE_COST_PER_KM = 0.5;
 const STITCH_TRANSFER_COST = 4;
 const MIN_PIN_DISTANCE_METERS = 60;
-const MAX_PIN_WALK_METERS = 700;
 const MIN_PIN_WALK_MINUTES = 2;
 const MAX_HUB_DETOUR_RATIO = 1.45;
 const PIN_SLUG_LENGTH = 36;
-const LOCAL_TRANSIT_KM = 8;
-const INTERCITY_TRANSIT_KM = 35;
 const SHORT_TRIP_KM = 18;
 const SHORT_TRIP_MINUTES_PER_KM = 2.2;
 const LONG_TRIP_MINUTES_PER_KM = 1.05;
@@ -78,7 +76,7 @@ export function stitchRoadCoordinatesBetweenStops(
       (edge.distanceMeters / METERS_PER_KM) * STITCH_DISTANCE_COST_PER_KM +
       (isTransfer ? STITCH_TRANSFER_COST : 0),
   );
-  return stitchEdgeCoordinates(path);
+  return path.some(({ leg }) => !leg.corridorSlug) ? [] : stitchEdgeCoordinates(path);
 }
 
 export function findOfflineItineraries(
@@ -218,15 +216,18 @@ function estimatePinLeg(
     start.latitude, start.longitude, end.latitude, end.longitude,
   );
   if (crowMeters < MIN_PIN_DISTANCE_METERS) return null;
-  const coordinates = directRoad && directRoad.length >= 2
+  const hasRoadPreview = Boolean(directRoad && directRoad.length >= 2 && crowMeters > MAX_PIN_WALK_METERS);
+  const coordinates = hasRoadPreview && directRoad
     ? directRoad
-    : estimatePinRoad(start, end, crowMeters, findHubPath());
+    : estimatePinRoad(start, end, crowMeters, crowMeters <= MAX_PIN_WALK_METERS ? [] : findHubPath());
   const endpoints = {
     originName: origin.name,
     destinationName: destination.name,
     originSlug: endpointSlug(origin, "orig"),
     destinationSlug: endpointSlug(destination, "dest"),
     corridorSlug: null,
+    isInferred: true,
+    hasRoadPreview,
     calloutLabel: "",
     fareMin: 0,
     fareMax: 0,
@@ -241,7 +242,7 @@ function estimatePinLeg(
         MIN_PIN_WALK_MINUTES,
         Math.round(crowMeters / WALK_METERS_PER_MINUTE),
       ),
-      boardingHint: `Walk (${Math.round(crowMeters)} m) to ${destination.name}`,
+      boardingHint: `About ${Math.round(crowMeters)} m in a straight line. Check pedestrian access.`,
     };
   }
   return { ...endpoints, ...estimateTransit(origin, coordinates) };
@@ -255,7 +256,7 @@ function estimatePinRoad(
 ): RoadCoordinates {
   const first = [start.longitude, start.latitude] as const;
   const last = [end.longitude, end.latitude] as const;
-  if (hubPath.length > 0) {
+  if (hubPath.length > 0 && hubPath.every(({ leg }) => leg.corridorSlug)) {
     const viaHubs = [first, ...stitchEdgeCoordinates(hubPath), last];
     if (polylineDistanceMeters(viaHubs) <= crowMeters * MAX_HUB_DETOUR_RATIO) return viaHubs;
   }
@@ -275,17 +276,12 @@ function estimateTransit(
   const distanceKm = polylineDistanceMeters(coordinates) / METERS_PER_KM;
   return {
     legKind: "transit",
-    vehicleModes: estimatedModes(distanceKm),
+    vehicleModes: [],
     estimatedMinutes: estimatedTransitMinutes(distanceKm),
     boardingHint: origin.pin ? "Confirm a boarding point locally." : origin.hub.boarding_hint,
   };
 }
 
-function estimatedModes(distanceKm: number): string[] {
-  if (distanceKm > INTERCITY_TRANSIT_KM) return ["bus", "intercity_sienna"];
-  if (distanceKm > LOCAL_TRANSIT_KM) return ["bus", "minibus"];
-  return ["bus", "keke", "shared_cab"];
-}
 
 function estimatedTransitMinutes(distanceKm: number): number {
   const minutes = distanceKm <= SHORT_TRIP_KM

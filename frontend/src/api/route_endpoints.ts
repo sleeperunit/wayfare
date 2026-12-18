@@ -1,4 +1,5 @@
 import { haversineDistanceMeters, resolveStopMatches, type CustomEndpointPin } from "../domain/offline_router";
+import { MAX_PIN_WALK_METERS } from "../domain/offline_graph";
 import { normalizePlaceText, rankStopSuggestions } from "../domain/place_matching";
 import type { NigeriaStateMeta } from "../packs/nigeria_states";
 import type { RouteSelection } from "../storage/route_selection";
@@ -33,7 +34,6 @@ export async function resolveSearchPins(
 export function fareEndpoints(
   route: RouteSelection, stops: readonly StopZoneItem[], itinerary: ItineraryResult | null,
 ) {
-
   const origin = resolveFareEndpoint(
     stops, route.originQuery, route.originPin, itinerary?.legs[0]?.originSlug,
   );
@@ -75,7 +75,7 @@ function resolveFareEndpoint(
   if (pin && !routedStop) {
     const hub = stops.find((stop) => stop.slug === pin.nearestStopSlug && haversineDistanceMeters(
       pin.latitude, pin.longitude, stop.latitude, stop.longitude,
-    ) <= 700);
+    ) <= MAX_PIN_WALK_METERS);
     return {
       label: pin.label, coordinates: [pin.longitude, pin.latitude],
       zone: hub?.slug, packId: hub?.pack_id ?? "ng-nationwide",

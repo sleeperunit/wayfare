@@ -61,6 +61,32 @@ describe("route selection", () => {
     expect(search.current.targets).toBeNull();
   });
 
+  it("routes from Agbama's own stop to Low Cost without a detour via a saved hub", async () => {
+    const origin = "Agbama Housing Estate 1st Transformer";
+    const start = [7.4997195, 5.4991309];
+    const end = [7.4821, 5.534458];
+    const road = [start, [7.488493, 5.507493], end];
+    const request = vi.fn(async (url: string, _options: RequestInit) => {
+      if (url.endsWith("/trace-preview")) {
+        return Response.json({ coordinates: road, snapped_to_roads: true });
+      }
+      return Response.json({ features: [{
+        geometry: { coordinates: start }, properties: { name: origin, state: "Abia", countrycode: "NG" },
+      }] });
+    });
+    vi.stubGlobal("fetch", request);
+    const { result } = renderHook(() => useRouteSearch(BUNDLED_CITY_PACKS, stops));
+    act(() => result.current.changeOrigin(origin));
+    act(() => result.current.changeDestination("Low Cost Housing Estate"));
+    await act(() => result.current.search());
+    await waitFor(() => expect(result.current.itinerary?.legs[0]?.hasRoadPreview).toBe(true));
+    expect(JSON.parse(String(request.mock.calls.at(-1)?.[1]?.body)).waypoints).toEqual([start, end]);
+    expect(result.current.itinerary).toMatchObject({
+      strategyLabel: "Estimated route", legs: [{ coordinates: road, corridorSlug: null, vehicleModes: [] }],
+    });
+    expect(result.current.targets?.prefill.originCoords).toEqual(start);
+  });
+
   it("allows adding an unknown route but cannot manufacture coordinates to ask riders", async () => {
     vi.spyOn(geocoder, "searchNearbyMapPlaces").mockResolvedValue([]);
     const { result: search } = renderHook(() => useRouteSearch(BUNDLED_CITY_PACKS, stops));

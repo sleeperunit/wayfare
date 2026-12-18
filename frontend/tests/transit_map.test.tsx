@@ -21,6 +21,8 @@ const fitBounds = vi.fn();
 const panTo = vi.fn();
 const hitTest = vi.fn<() => VectorStop[]>();
 const selection = vi.fn();
+const streetNetwork = vi.fn();
+const activeRoute = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -49,6 +51,8 @@ vi.mock("maplibre-gl", () => ({
 
     getSource(name: string) {
       if (name === "wayfare-selection") return { setData: selection };
+      if (name === "wayfare-corridors") return { setData: streetNetwork };
+      if (name === "wayfare-active-route") return { setData: activeRoute };
       if (name !== "wayfare-stops") return undefined;
       return {
         setData({ features }: { features: VectorStop[] }): void {
@@ -131,6 +135,28 @@ describe("TransitMap endpoint inspection", () => {
     });
   });
 
+  it("distinguishes a pinned estimate from a driving preview without refitting the same endpoints", async () => {
+    const originPin = { label: "Agbama", latitude: 5.4991309, longitude: 7.4997195, nearestStopSlug: "" };
+    const destination = "Low Cost Housing Estate";
+    const [estimate] = findOfflineItineraries(BUNDLED_CITY_PACKS, originPin.label, destination, { originPin });
+    const props = { ...mapProps, onPickOrigin: vi.fn() };
+    const { rerender } = render(<TransitMap {...props} activeItinerary={estimate!} />);
+    await openStreetMap();
+    expect(activeRoute.mock.lastCall?.[0].features[0].properties.approximate).toBe(true);
+    expect(screen.getByText(/Dashed paths are estimates/)).toBeTruthy();
+    const directRoadCoordinates = [[7.4997195, 5.4991309], [7.488493, 5.507493], [7.4821, 5.534458]] as const;
+    const [preview] = findOfflineItineraries(BUNDLED_CITY_PACKS, originPin.label, destination, {
+      originPin, directRoadCoordinates,
+    });
+    rerender(<TransitMap {...props} activeItinerary={preview!} />);
+    expect(activeRoute.mock.lastCall?.[0].features[0]).toMatchObject({
+      properties: { approximate: false }, geometry: { coordinates: directRoadCoordinates },
+    });
+    expect(screen.getByText(/Driving preview/)).toBeTruthy();
+    expect(screen.queryByText(/Dashed paths are estimates/)).toBeNull();
+    expect(fitBounds).toHaveBeenCalledTimes(1);
+  });
+
   it("can use GPS offline without a stop pack and rejects invalid fixes", async () => {
     const onRequestLocation = vi.fn()
       .mockResolvedValueOnce({ latitude: Number.NaN, longitude: 0 })
@@ -200,6 +226,7 @@ describe("TransitMap regions", () => {
     expect(marker("fmc-umuahia")).toBeTruthy();
     expect(screen.queryByTestId("map-hub-waterlines")).toBeNull();
     await openStreetMap();
+    expect(streetNetwork.mock.lastCall?.[0].features).toEqual([]);
     expect(vectorStops.has("osisioma-junction")).toBe(true);
     expect(vectorStops.has("owerri-control-post")).toBe(false);
     chooseRegion("rivers");
@@ -330,6 +357,7 @@ describe("TransitMap trace endpoints", () => {
 async function openStreetMap(): Promise<void> {
   fireEvent.click(screen.getByTestId("view-mode-street"));
   await screen.findByText("Tap the map to drop a pin");
+  await waitFor(() => expect(vectorStops.size).toBeGreaterThan(0));
 }
 
 function tapMap(lng: number, lat: number, slug?: string): void {

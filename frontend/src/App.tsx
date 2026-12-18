@@ -17,7 +17,7 @@ import {
 } from "./api/client";
 import { getOrCreateAnonymousIdentity } from "./storage/anonymous_identity";
 import { NIGERIA_STATES } from "./packs/nigeria_states";
-import { snapWaypointsToStreets } from "./api/road_snapper";
+import { isDirectedRoad, snapWaypointsToStreets } from "./api/road_snapper";
 import { triggerSimulatedMotion, WebDeviceBridge } from "./bridge/web_device_bridge";
 import { AskTfareView } from "./components/AskTfareView";
 import { AssistiveOrb, type ShareFareOpenRequest } from "./components/AssistiveOrb";
@@ -577,7 +577,7 @@ export function App() {
         serverDestSlug = saved.destination_slug;
         serverPackId = saved.pack_id;
 
-        if (isValidDirectedCoords(saved.coordinates, payload.originCoords, payload.destinationCoords)) {
+        if (isDirectedRoad(saved.coordinates, [payload.originCoords, ...payload.waypoints, payload.destinationCoords])) {
           resolvedCoords = saved.coordinates;
         }
         try {
@@ -1218,30 +1218,6 @@ function synthesizeCustomStopItem(
     longitude: coords[0],
     pack_id: preferredPackId || "ng-nationwide",
   };
-}
-
-function isValidDirectedCoords(
-  coordinates: readonly (readonly [number, number])[],
-  expectedOriginCoords: readonly [number, number],
-  expectedDestCoords: readonly [number, number],
-): boolean {
-  if (coordinates.length < 2) {
-    return false;
-  }
-  const first = coordinates[0]!;
-  const last = coordinates[coordinates.length - 1]!;
-  if (
-    haversineDistanceMeters(expectedOriginCoords[1], expectedOriginCoords[0], first[1], first[0]) >
-    25
-  ) {
-    return false;
-  }
-  if (
-    haversineDistanceMeters(expectedDestCoords[1], expectedDestCoords[0], last[1], last[0]) > 25
-  ) {
-    return false;
-  }
-  return true;
 }
 
 function upsertCommunityTracedCorridor(

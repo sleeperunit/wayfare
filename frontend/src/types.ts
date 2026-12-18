@@ -76,6 +76,9 @@ export interface RouteLegOption {
   readonly originSlug: string;
   readonly destinationSlug: string;
   readonly corridorSlug: string | null;
+  readonly isInferred?: boolean;
+  readonly roadWaypoints?: readonly (readonly [number, number])[];
+  readonly hasRoadPreview?: boolean;
   readonly calloutLabel: string;
   readonly vehicleModes: readonly string[];
   readonly fareMin: number;

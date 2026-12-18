@@ -8,9 +8,10 @@ import {
   NATIONWIDE_PRIMARY_HUB_SLUGS,
   NIGERIA_STATES,
 } from "../packs/nigeria_states";
-import type { CompiledCityPack, ItineraryResult, StopZoneItem } from "../types";
+import type { CompiledCityPack, ItineraryResult, RouteLegOption, StopZoneItem } from "../types";
 import { DissolveInput } from "./DissolveInput";
 import { matchesStateView, pinDetails, type MapStop } from "./transit_map_stops";
+import { useStreetLegs } from "./useStreetLegs";
 import {
   IconArrowRight,
   IconCheck,
@@ -56,6 +57,10 @@ interface TransitMapProps {
 }
 
 const PUBLIC_VECTOR_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+
+function isApproximateStreetLeg(leg: RouteLegOption): boolean {
+  return !leg.hasRoadPreview && (Boolean(leg.roadWaypoints) || !leg.corridorSlug);
+}
 
 const MAJOR_HUB_SLUGS = new Set([
   ...NATIONWIDE_PRIMARY_HUB_SLUGS,
@@ -444,6 +449,7 @@ export function TransitMap({
   const isAreaView = Boolean(selectedState) || displayRegion === "rivers-abia";
   const streetStops = isAreaView ? focusedStops : allStops;
   const streetCorridors = isAreaView ? focusedCorridors : allCorridors;
+  const streetLegs = useStreetLegs(activeItinerary, isVectorReady && isOnline && !isTracingRoute && !isAreaView);
 
   const computedBounds: GeoBounds = useMemo(() => {
     let minLon = 180;
@@ -589,7 +595,15 @@ export function TransitMap({
             paint: { "line-color": "#526058", "line-width": 2.4, "line-opacity": 0.62 },
           });
           map.addLayer({
+            id: "wayfare-active-estimate",
+            type: "line",
+            source: "wayfare-active-route",
+            filter: ["==", ["get", "approximate"], true],
+            paint: { "line-color": "#996415", "line-width": 4, "line-dasharray": [2, 2] },
+          });
+          map.addLayer({
             id: "wayfare-active-glow",
+            filter: ["==", ["get", "approximate"], false],
             type: "line",
             source: "wayfare-active-route",
             layout: { "line-cap": "round", "line-join": "round" },
@@ -597,34 +611,24 @@ export function TransitMap({
           });
           map.addLayer({
             id: "wayfare-active-casing",
+            filter: ["==", ["get", "approximate"], false],
             type: "line",
             source: "wayfare-active-route",
             layout: { "line-cap": "round", "line-join": "round" },
             paint: {
-              "line-color": [
-                "match",
-                ["get", "legKind"],
-                "walk_transfer",
-                "#6e450b",
-                "#0c3d2a",
-              ],
+              "line-color": "#0c3d2a",
               "line-width": 7.6,
               "line-opacity": 0.94,
             },
           });
           map.addLayer({
             id: "wayfare-active-line",
+            filter: ["==", ["get", "approximate"], false],
             type: "line",
             source: "wayfare-active-route",
             layout: { "line-cap": "round", "line-join": "round" },
             paint: {
-              "line-color": [
-                "match",
-                ["get", "legKind"],
-                "walk_transfer",
-                "#d4942a",
-                "#187954",
-              ],
+              "line-color": "#187954",
               "line-width": 4.4,
               "line-opacity": 0.98,
             },
@@ -767,34 +771,39 @@ export function TransitMap({
     const map = mapInstanceRef.current;
     if (!map || !isVectorReady) return;
     const corridorsSrc = map.getSource("wayfare-corridors") as GeoJSONSource | undefined;
-    const activeSrc = map.getSource("wayfare-active-route") as GeoJSONSource | undefined;
-
     corridorsSrc?.setData({
       type: "FeatureCollection",
-      features: streetCorridors.map((corridor) => ({
-        type: "Feature" as const,
-        properties: { slug: corridor.slug },
-        geometry: {
-          type: "LineString" as const,
-          coordinates: corridor.coordinates.map(([lon, lat]) => [lon, lat]),
-        },
-      })),
+      features: streetCorridors
+        .filter((corridor) => corridor.verification_status === "community_traced")
+        .map((corridor) => ({
+          type: "Feature" as const,
+          properties: { slug: corridor.slug },
+          geometry: {
+            type: "LineString" as const,
+            coordinates: corridor.coordinates.map(([lon, lat]) => [lon, lat]),
+          },
+        })),
     });
+  }, [isVectorReady, streetCorridors]);
 
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !isVectorReady) return;
+    const activeSrc = map.getSource("wayfare-active-route") as GeoJSONSource | undefined;
     activeSrc?.setData({
       type: "FeatureCollection",
-      features: (activeItinerary?.legs ?? [])
+      features: streetLegs
         .filter((leg) => leg.coordinates.length >= 2)
-        .map((leg, idx) => ({
+        .map((leg) => ({
           type: "Feature" as const,
-          properties: { idx, legKind: leg.legKind },
+          properties: { approximate: isApproximateStreetLeg(leg) },
           geometry: {
             type: "LineString" as const,
             coordinates: leg.coordinates.map(([lon, lat]) => [lon, lat]),
           },
         })),
     });
-  }, [isVectorReady, streetCorridors, activeItinerary]);
+  }, [isVectorReady, streetLegs]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
@@ -887,7 +896,7 @@ export function TransitMap({
     setEditableLegIndex(0);
     setEditedDestCoord(null);
     setIsMovingDestination(false);
-  }, [activeItinerary]);
+  }, [routeKey]);
 
   const rawDraftCoords = useMemo(() => {
     if (
@@ -1017,22 +1026,7 @@ export function TransitMap({
       return "";
     }
     const pts = coords.map(([lon, lat]) => projectToSvg(lon, lat));
-    const first = pts[0]!;
-    if (pts.length === 1) {
-      return `M ${first.svgX.toFixed(1)} ${first.svgY.toFixed(1)}`;
-    }
-    if (pts.length === 2) {
-      const second = pts[1]!;
-      const midX = (first.svgX + second.svgX) / 2;
-      const midY = (first.svgY + second.svgY) / 2;
-      const dx = second.svgX - first.svgX;
-      const dy = second.svgY - first.svgY;
-      const len = Math.hypot(dx, dy) || 1;
-      const curveOffset = Math.min(14, len * 0.08);
-      const ctrlX = midX - (dy / len) * curveOffset;
-      const ctrlY = midY + (dx / len) * curveOffset;
-      return `M ${first.svgX.toFixed(1)} ${first.svgY.toFixed(1)} Q ${ctrlX.toFixed(1)} ${ctrlY.toFixed(1)} ${second.svgX.toFixed(1)} ${second.svgY.toFixed(1)}`;
-    }
+
     return pts
       .map((pt, idx) => `${idx === 0 ? "M" : "L"} ${pt.svgX.toFixed(1)} ${pt.svgY.toFixed(1)}`)
       .join(" ");
@@ -1667,7 +1661,11 @@ export function TransitMap({
                 className="map-zoom-controls field-hint"
                 style={{ paddingInline: "0.7rem", pointerEvents: "none" }}
               >
-                Tap the map to drop a pin
+                <span>Tap the map to drop a pin</span>
+                {streetLegs.some((leg) => leg.hasRoadPreview) ? <span> · Driving preview</span> : null}
+                {streetLegs.some(isApproximateStreetLeg) ? (
+                  <span> · Dashed paths are estimates</span>
+                ) : null}
               </span>
             ) : null}
           </>
@@ -1756,15 +1754,15 @@ export function TransitMap({
               />
             ))}
 
-            {/* Highlighted Active Route Legs (exact origin->destination sub-segments!) */}
+
             {(activeItinerary?.legs ?? [])
               .filter((leg) => leg.coordinates.length >= 2)
               .map((leg, idx) => {
                 const pathData = formatSmoothPath(leg.coordinates);
-                if (leg.legKind === "walk_transfer") {
+                if (leg.legKind === "walk_transfer" || (!leg.corridorSlug && !leg.hasRoadPreview)) {
                   return (
                     <path
-                      key={`walk-${idx}`}
+                      key={`approximation-${idx}`}
                       d={pathData}
                       fill="none"
                       stroke="var(--accent-amber)"

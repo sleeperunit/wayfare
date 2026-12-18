@@ -197,6 +197,18 @@ describe("offline_router", () => {
     }]);
   });
 
+  it("never treats an undeclared passing stop or reordered waypoints as boarding service", () => {
+    const corridor = portHarcourt.corridors.find((route) => route.slug === "ph-rumuokoro-waterlines")!;
+    for (const intermediate_stop_slugs of [[], ["gra-junction", "rumuola"]]) {
+      const packs = [{ ...portHarcourt, corridors: [{ ...corridor, intermediate_stop_slugs }] }];
+      expect(findOfflineItineraries(packs, "Rumuokoro", "Rumuola")).toEqual([]);
+    }
+    const [through] = findOfflineItineraries([portHarcourt], "Rumuokoro", "Waterlines");
+    expect(through?.legs[0]?.roadWaypoints).toEqual([
+      [6.9985, 4.86705], [7.005391, 4.832599], [7.00652, 4.823309], [7.009962, 4.815535],
+    ]);
+  });
+
   it("should slice road geometry at intermediate stops", () => {
     const waterlines = portHarcourt.stops.find((stop) => stop.slug === "waterlines")!;
     const garrison = portHarcourt.stops.find((stop) => stop.slug === "garrison")!;
@@ -232,11 +244,10 @@ describe("offline_router", () => {
   });
 
   it("should distinguish an inferred return from a connection ending in a walk", () => {
-    const forward = umuahia.corridors.find((corridor) => corridor.slug === "um-isigate-fmc")!;
     const reverse = findOfflineItineraries(BUNDLED_CITY_PACKS, "FMC Umuahia", "Isi Gate");
     expect(reverse).toMatchObject([{
       strategyLabel: "Estimated route", transferCount: 0,
-      legs: [{ corridorSlug: forward.slug, coordinates: [...forward.coordinates].reverse() }],
+      legs: [{ corridorSlug: null, isInferred: true, coordinates: [[7.491887, 5.517297], [7.493593, 5.524044]] }],
     }]);
     const connecting = findOfflineItineraries(BUNDLED_CITY_PACKS, "FMC Umuahia", "Okpara Square");
     expect(connecting).toMatchObject([{
