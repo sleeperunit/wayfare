@@ -44,6 +44,12 @@ export function areNearbyPlaces(first: PlacePoint, second: PlacePoint): boolean 
 }
 
 
+export function placeCreditLabel(credits: readonly string[]): string {
+  const labels = credits.map((credit) => credit.startsWith("Overture Maps Foundation Places ")
+    ? "Overture Maps" : credit);
+  return [...new Set(labels)].join(" · ");
+}
+
 export function directoryContext(place: DirectoryPlace): string {
   const state = STATE_LABELS.get(place.state);
   const kind = place.kind.replaceAll("_", " ");
@@ -52,8 +58,8 @@ export function directoryContext(place: DirectoryPlace): string {
     const mapped = [place.district, state].filter(Boolean).join(", ");
     return `Check pin · Pin: ${mapped} · Listed: ${listed} · ${kind}`;
   }
-  const area = [place.address, place.locality, place.district, state]
-    .filter((part) => part && part !== place.name);
+  const locality = place.locality === state || place.district?.startsWith(`${place.locality} `) ? "" : place.locality;
+  const area = [place.address, locality, place.district, state].filter((part) => part && part !== place.name);
   return [kind, [...new Set(area)].join(", ") || "Nigeria"].filter(Boolean).join(" · ");
 }
 

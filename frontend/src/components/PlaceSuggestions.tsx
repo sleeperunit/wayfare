@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { OSM_CREDIT, placePin, searchNearbyMapPlaces, type MapPlaceSuggestion } from "../api/geocoder";
-import { areNearbyPlaces } from "../domain/directory_places";
+import { placePin, searchNearbyMapPlaces, type MapPlaceSuggestion } from "../api/geocoder";
+import { areNearbyPlaces, placeCreditLabel } from "../domain/directory_places";
 import type { CustomEndpointPin } from "../domain/offline_router";
 import { normalizePlaceText, resolveStopMatches } from "../domain/place_matching";
 import { filterRankedStopSuggestions, type NigeriaStateMeta } from "../packs/nigeria_states";
@@ -72,10 +72,11 @@ function MapOptions({ places, onPick }: Pick<SuggestionProps, "onPick"> & {
 }) {
   const credits = [...new Set(places.map((place) => place.attribution))];
   return <>
-    <div className="suggestion-section-label">Map places
-      {credits.map((credit) => <span key={credit}> · {credit === OSM_CREDIT
-        ? <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">{credit}</a>
-        : credit}</span>)}
+    <div className="suggestion-section-label">Map places · {" "}
+      <a className="place-credits" href="/place-sources.html" target="_blank" rel="noreferrer"
+        title={credits.join("\n")} onMouseDown={(event) => event.preventDefault()}>
+        {placeCreditLabel(credits)}
+      </a>
     </div>
     {places.map((place) => {
       const duplicated = places.some((other) => other !== place && other.areaHint === place.areaHint &&
@@ -83,7 +84,7 @@ function MapOptions({ places, onPick }: Pick<SuggestionProps, "onPick"> & {
       const context = duplicated ? `${place.areaHint} · ${place.latitude.toFixed(4)}, ${place.longitude.toFixed(4)}` : place.areaHint;
       return (
         <button key={place.id} type="button" role="option" className="suggestion-option map-place-option"
-          aria-label={`${place.label} ${context}`}
+          aria-label={`${place.label} ${context}`} aria-description={place.attribution}
           onMouseDown={(event) => event.preventDefault()} onClick={() => onPick(place.label, placePin(place))}>
           <span className="suggestion-primary-with-icon">
             <IconLocate size={13} className="suggestion-place-icon" />
@@ -109,8 +110,10 @@ function useMapPlaces(query: string, stops: readonly StopZoneItem[], isOnline: b
       if (!controller.signal.aborted) setResult({ lookup, places, failed });
     };
     const debounce = window.setTimeout(() => {
-      void searchNearbyMapPlaces(lookup.query, lookup.stops, controller.signal, lookup.region, lookup.isOnline)
-        .then((places) => finish(places, false), () => finish([], true));
+      const showMatches = (places: MapPlaceSuggestion[]) => finish(places, false);
+      void searchNearbyMapPlaces(
+        lookup.query, lookup.stops, controller.signal, lookup.region, lookup.isOnline, showMatches,
+      ).then(showMatches, () => finish([], true));
     }, lookup.isOnline ? MAP_DEBOUNCE_MS : 0);
     return () => {
       controller.abort();

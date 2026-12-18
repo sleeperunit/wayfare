@@ -48,16 +48,17 @@ const CACHE = new Map<string, { expires: number; places: Candidate[] }>();
 
 export async function searchNearbyMapPlaces(
   queryText: string, stops: readonly StopZoneItem[], signal?: AbortSignal, region?: NigeriaStateMeta,
-  isOnline = navigator.onLine,
+  isOnline = navigator.onLine, onPartial?: (places: MapPlaceSuggestion[]) => void,
 ): Promise<MapPlaceSuggestion[]> {
   const query = queryText.trim();
   if (query.length < 3 || signal?.aborted || !normalizePlaceText(query)) return [];
   const saved = searchOfflinePlaces(query, region?.code, signal).then((places) => places.map(fromDirectory));
+  const suggestions = (places: Candidate[]) => places.map((place) => ({ ...place, nearestStop: nearbyStop(place, stops) }));
   const places = isOnline && navigator.onLine
-    ? await onlinePlaces(query, saved, signal, region)
+    ? await onlinePlaces(query, saved, signal, region, (matches) => onPartial?.(suggestions(matches)))
     : rankPlaces(await saved, query, region);
   signal?.throwIfAborted();
-  return places.map((place) => ({ ...place, nearestStop: nearbyStop(place, stops) }));
+  return suggestions(places);
 }
 
 export function placePin(place: MapPlaceSuggestion): CustomEndpointPin {
@@ -68,7 +69,8 @@ export function placePin(place: MapPlaceSuggestion): CustomEndpointPin {
 }
 
 async function onlinePlaces(
-  query: string, saved: Promise<Candidate[]>, signal?: AbortSignal, region?: NigeriaStateMeta,
+  query: string, saved: Promise<Candidate[]>, signal: AbortSignal | undefined, region: NigeriaStateMeta | undefined,
+  showDirectory: (places: Candidate[]) => void,
 ): Promise<Candidate[]> {
   const [directory, local] = await Promise.allSettled([
     lookup(directorySearchUrl(query, region), (payload) => parseDirectory(payload).map(fromDirectory), signal),
@@ -84,6 +86,8 @@ async function onlinePlaces(
     if (matches.length) return matches;
     throw directory.reason;
   }
+  // Let riders pick a local match immediately. Only the final list may resolve typed routes.
+  if (matches.length) showDirectory(matches);
   try {
     const fallback = await lookup(photonUrl(query, region), parsePhoton, signal);
     return rankPlaces([...matches, ...fallback], query, region);

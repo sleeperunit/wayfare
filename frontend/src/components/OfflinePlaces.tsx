@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { downloadStatePlaces, StaleDirectoryError } from "../api/place_directory";
+import { placeCreditLabel } from "../domain/directory_places";
 import { NIGERIA_STATES } from "../packs/nigeria_states";
 import { listSavedDirectories, removeOfflinePlaces, type SavedDirectory } from "../storage/offline_places";
 
@@ -23,9 +24,13 @@ export function OfflinePlaces() {
           </option>
         ))}
       </select>
-      {saved ? <span className="field-hint">
-        {saved.count.toLocaleString()} {saved.count === 1 ? "place" : "places"} saved · {saved.attributions.join(" · ")}
-      </span> : null}
+      {saved ? <details className="field-hint place-credits">
+        <summary>
+          {saved.count.toLocaleString()} {saved.count === 1 ? "place" : "places"} saved · {placeCreditLabel(saved.attributions)}
+        </summary>
+        <ul>{saved.attributions.map((credit) => <li key={credit}>{credit}</li>)}</ul>
+      </details> : null}
+      <a className="field-hint" href="/place-sources.html" target="_blank" rel="noreferrer">Place sources and licences</a>
       <div className="chip-row">
         <button type="button" className="btn" disabled={isBusy || !navigator.onLine} onClick={download}>
           {saved ? "Refresh places" : "Download places"}

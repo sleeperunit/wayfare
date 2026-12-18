@@ -35,6 +35,34 @@ test("distinguishes landmarks, keeps the chosen coordinates through swap and ope
   await expect(page.locator("#trip-origin")).toHaveValue("Market Gate");
 });
 
+test("a slow fallback does not hide a directory match or bury it under provider notices", async ({ page }) => {
+  const credit = "Overture Maps Foundation Places 2026-12-16.0 (normalized); Meta [CDLA-Permissive-2.0]";
+  const school = { ...marketGate, name: "Hilltop School", kind: "school", source: "overture", attribution: credit };
+  await page.route("**/api/v1/**", (route) => route.fulfill({ json: [] }));
+  await page.route("https://**/*", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/v1/places/search?*", (route) => route.fulfill({ json: { places: [school] } }));
+  let finishFallback!: () => void;
+  const pending = new Promise<void>((resolve) => { finishFallback = resolve; });
+  await page.route("https://photon.komoot.io/api/**", async (route) => {
+    await pending;
+    await route.fulfill({ json: { features: [] } });
+  });
+  await page.goto("/");
+  const fallback = page.waitForRequest("https://photon.komoot.io/api/**");
+  await page.locator("#route-origin").fill(school.name);
+  await fallback;
+  try {
+    const match = page.getByRole("option", { name: /Hilltop School/ });
+    await expect(match).toBeVisible({ timeout: 2000 });
+    await expect(match).toHaveAttribute("aria-description", credit);
+    const sources = page.getByRole("link", { name: "Overture Maps", exact: true });
+    await expect(sources).toHaveAttribute("href", "/place-sources.html");
+    await expect(sources).toHaveAttribute("title", credit);
+  } finally {
+    finishFallback();
+  }
+});
+
 test("downloads a state in Settings and uses it offline in route and fare suggestions", async ({ page, context }) => {
   const searches: string[] = [];
   await page.route("https://**/*", (route) => route.fulfill({ json: [] }));
