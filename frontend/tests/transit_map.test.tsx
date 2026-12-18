@@ -98,6 +98,32 @@ describe("TransitMap endpoint inspection", () => {
     expect(panTo).not.toHaveBeenCalled();
   });
 
+  it("only offers place reporting for an online, in-bounds street pin, never a GPS fix at the same spot", async () => {
+    const latitude = 6.123456789;
+    const longitude = 3.498765432;
+    const onRequestLocation = vi.fn().mockResolvedValue({ latitude, longitude });
+    const props = { ...mapProps, onPickOrigin: vi.fn(), onRequestLocation };
+    const { rerender } = render(<TransitMap {...props} />);
+    const reportButton = () => screen.queryByRole("button", { name: "Suggest a place" });
+    await openStreetMap();
+    tapMap(2.49, latitude);
+    expect(reportButton()).toBeNull();
+    tapMap(longitude, 14.01);
+    expect(reportButton()).toBeNull();
+    tapMap(2.5, 4);
+    expect(reportButton()).not.toBeNull();
+    tapMap(longitude, latitude);
+    expect(reportButton()).not.toBeNull();
+    expect(onRequestLocation).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("locate-me-btn"));
+    await screen.findByText("My location");
+    expect(reportButton()).toBeNull();
+    tapMap(longitude, latitude);
+    expect(reportButton()).not.toBeNull();
+    rerender(<TransitMap {...props} isOnline={false} />);
+    expect(reportButton()).toBeNull();
+  });
+
   it("prefers a rendered stop over the background and keeps both stop callbacks name-only", async () => {
     const onPickOrigin = vi.fn();
     const onPickDestination = vi.fn();
@@ -107,6 +133,7 @@ describe("TransitMap endpoint inspection", () => {
     expect(onPickOrigin.mock.calls).toEqual([["Waterlines Junction"]]);
     await openStreetMap();
     tapMap(6.9984, 4.8671, "rumuokoro");
+    expect(screen.queryByRole("button", { name: "Suggest a place" })).toBeNull();
     expect(hitTest).toHaveBeenCalledWith({ x: 320, y: 240 }, { layers: ["wayfare-stops-circle"] });
     fireEvent.click(screen.getByRole("button", { name: "Go Here" }));
     expect(onPickDestination.mock.calls).toEqual([["Rumuokoro Junction"]]);
@@ -126,6 +153,7 @@ describe("TransitMap endpoint inspection", () => {
     expect(onPickOrigin).toHaveBeenCalledWith("Gate A", { ...originPin, nearestStopSlug: "" });
     await openStreetMap();
     tapMap(7.001, 4.8701, leg.destinationSlug);
+    expect(screen.queryByRole("button", { name: "Suggest a place" })).toBeNull();
     const coordinates = [[7.01, 4.82], [7.002, 4.872]] as const;
     rerender(<TransitMap {...props} activeItinerary={{ ...route!, legs: [{ ...leg, coordinates }] }} />);
     expect(vectorStops.get(leg.destinationSlug)?.geometry.coordinates).toEqual(coordinates[1]);

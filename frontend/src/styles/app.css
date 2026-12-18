@@ -1710,6 +1710,12 @@ button:not(:disabled):active {
   }
 }
 
+.map-inspector-banner:has(.place-report-trigger, .place-report-status) {
+  max-height: calc(100% - var(--sheet-overlap, 20px) - 4.25rem - env(safe-area-inset-top, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .map-inspector-banner {
   position: absolute;
   bottom: calc(var(--sheet-overlap, 20px) + 0.65rem);
@@ -1838,6 +1844,27 @@ button:not(:disabled):active {
 .dissolve-input-wrap:has(input:is(:user-invalid, .user-invalid-fallback, [aria-invalid="true"])) + .error-msg,
 :is(input, select, textarea):is(:user-invalid, .user-invalid-fallback, [aria-invalid="true"]) + .error-msg {
   display: block;
+}
+
+.place-report.field {
+  gap: 0.7rem;
+  margin: 0;
+}
+
+.place-report label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+}
+
+.place-report :is(input, select) {
+  min-width: 0;
+  font-size: 1rem;
+}
+
+.place-report .btn {
+  flex: 1 0 auto;
+  max-width: 100%;
 }
 
 /* Native Top-Layer Dialogs & Popovers (Popup Tier = Lightest in Dark Mode) */

@@ -3,17 +3,25 @@
 from __future__ import annotations
 
 import base64
-from typing import Annotated
+from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wayfare.domain.exceptions import WayfareDomainError
 from wayfare.domain.places import DirectoryCursor, Place, PlaceSearch, normalize_place
+from wayfare.infrastructure.repositories.place_reports import Proposal, submit_report
 from wayfare.infrastructure.repositories.places_repository import offline_places, search_places
 from wayfare.transport.schemas import ErrorEnvelopeDTO
-from wayfare.transport.security import enforce_rate_limit, get_db_session
+from wayfare.transport.security import (
+    AuthenticatedDevice,
+    enforce_rate_limit,
+    get_db_session,
+    require_idempotency_key,
+    verify_anonymous_device,
+)
 
 router = APIRouter(
     prefix="/api/v1/places",
@@ -27,6 +35,24 @@ router = APIRouter(
 )
 _DatabaseSession = Annotated[AsyncSession, Depends(get_db_session)]
 _STATE_PATTERN = r"^[a-z]+(-[a-z]+)*$"
+
+
+class PlaceReportRequest(BaseModel):
+    """A public landmark suggestion; explicit street pins only, not a device fix."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, allow_inf_nan=False)
+    name: str = Field(min_length=2, max_length=128)
+    alternate_name: str = Field(default="", max_length=128)
+    kind: Literal["school", "junction", "market", "estate", "landmark", "area", "bus_stop"]
+    latitude: float = Field(strict=True, ge=4, le=14)
+    longitude: float = Field(strict=True, ge=2.5, le=15)
+
+    @field_validator("name", "alternate_name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        if value and (not value.isprintable() or len(normalize_place(value)) < 2):
+            raise ValueError("Enter a searchable public name")
+        return value
 
 
 class PlaceSearchResponse(BaseModel):
@@ -47,6 +73,21 @@ class InvalidPlaceQueryError(WayfareDomainError):
 
     error_code = "INVALID_PLACE_QUERY"
     http_status = 422
+
+
+@router.post("/reports", status_code=202, responses={409: {"model": ErrorEnvelopeDTO}})
+async def report_place(
+    payload: PlaceReportRequest,
+    session: _DatabaseSession,
+    device: Annotated[AuthenticatedDevice, Depends(verify_anonymous_device)],
+    key: Annotated[str, Depends(require_idempotency_key)],
+) -> dict[str, UUID]:
+    """Queue a signed contribution for operator review, separate from transport service."""
+    async with session.begin():
+        report_id = await submit_report(
+            session, device.device_id, key, Proposal(**payload.model_dump())
+        )
+    return {"report_id": report_id}
 
 
 @router.get("/search")

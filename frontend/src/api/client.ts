@@ -141,6 +141,25 @@ async function signedFetch(
   return response;
 }
 
+export const PLACE_REPORT_KINDS = [
+  "landmark", "school", "estate", "area", "market", "junction", "bus_stop",
+] as const;
+
+export interface PlaceReportInput {
+  readonly name: string;
+  readonly alternate_name: string;
+  readonly kind: (typeof PLACE_REPORT_KINDS)[number];
+  readonly latitude: number;
+  readonly longitude: number;
+}
+
+export async function submitPlaceReport(report: PlaceReportInput, requestKey: string): Promise<void> {
+  const response = await signedFetch("POST", "/api/v1/places/reports", JSON.stringify(report), requestKey);
+  if (response.status !== 202) {
+    throw new Error(`Place suggestion failed (${response.status})`);
+  }
+}
+
 export async function fetchVapidPublicKey(): Promise<string> {
   const response = await fetchWithTimeout("/api/v1/devices/vapid-public-key");
   if (!response.ok) {

@@ -3,6 +3,7 @@ import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import { snapWaypointsToStreets } from "../api/road_snapper";
 import type { GeoFix } from "../bridge/device_bridge";
 import { formatGeolocationError } from "../bridge/web_device_bridge";
+import { isNigerianPoint } from "../domain/directory_places";
 import type { CustomEndpointPin } from "../domain/offline_router";
 import {
   NATIONWIDE_PRIMARY_HUB_SLUGS,
@@ -10,6 +11,7 @@ import {
 } from "../packs/nigeria_states";
 import type { CompiledCityPack, ItineraryResult, RouteLegOption, StopZoneItem } from "../types";
 import { DissolveInput } from "./DissolveInput";
+import { PlaceReport } from "./PlaceReport";
 import { matchesStateView, pinDetails, type MapStop } from "./transit_map_stops";
 import { useStreetLegs } from "./useStreetLegs";
 import {
@@ -2144,6 +2146,15 @@ export function TransitMap({
                 <span>Go Here</span>
                 <IconArrowRight size={12} />
               </button>
+            ) : null}
+            {viewMode === "vector" && selectedPoint?.pinSource === "street" &&
+              isNigerianPoint(selectedPoint.latitude, selectedPoint.longitude) ? (
+              <PlaceReport
+                key={`${selectedPoint.latitude}:${selectedPoint.longitude}`}
+                latitude={selectedPoint.latitude}
+                longitude={selectedPoint.longitude}
+                isOnline={isOnline}
+              />
             ) : null}
           </div>
         </div>
