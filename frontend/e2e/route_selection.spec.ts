@@ -11,6 +11,7 @@ const marketGate = {
 test("shares a restored pin preview with Show Route and identifies the unmatched end", async ({ page }) => {
   const pin = { label: "Test pin", longitude: 6.972364, latitude: 5.412527, nearestStopSlug: "" };
   const coordinates = [[pin.longitude, pin.latitude], [3.565154, 6.469806]];
+  const section = [[6.973195, 5.414207], [5.123, 6.34], coordinates[1]];
   await page.addInitScript((saved) => localStorage.setItem("wayfare-last-route", JSON.stringify(saved)), {
     originQuery: pin.label, originPin: pin, destinationQuery: destination, destinationPin: null,
   });
@@ -20,22 +21,28 @@ test("shares a restored pin preview with Show Route and identifies the unmatched
   let release!: () => void;
   const pending = new Promise<void>((resolve) => { release = resolve; });
   await page.route("**/api/v1/routes/trace-preview", async (route) => {
-    previews.push(route.request().postDataJSON().waypoints);
+    previews.push(route.request().postDataJSON());
     await pending;
-    await route.fulfill({ json: { coordinates, snapped_to_roads: false, failure_reason: "no_segment", unmatched_waypoint: 0 } });
+    await route.fulfill({ json: {
+      coordinates, snapped_to_roads: false, failure_reason: "no_segment", unmatched_waypoint: 0, road_section: section,
+    } });
   });
   await page.goto("/");
   const card = page.getByTestId("itinerary-card");
-  await expect(card).toContainText("Dashed paths are estimates, not road directions.");
+  await expect(card).toContainText("No road directions yet.");
+  const road = page.locator("path.corridor-flow-dash");
+  await expect(road).toHaveCount(0);
   await expect.poll(() => previews.length).toBe(1);
   await page.getByTestId("search-routes-btn").click();
   await expect(card).toContainText(pin.label);
   release();
-  const hint = page.getByText(/25 m of your starting pin/);
+  const hint = page.getByText(/starts about 210 m from your starting pin/);
+  await expect(road).toHaveAttribute("d", /^M [^L]+L [^L]+L [^L]+$/);
+  await expect(card).toContainText("Driving route only");
   await expect(hint).toBeVisible();
   await page.getByTestId("search-routes-btn").click();
   await expect(hint).toBeVisible();
-  expect(previews).toEqual([coordinates]);
+  expect(previews).toEqual([{ waypoints: coordinates, snap_to_roads: true, include_road_section: true }]);
   await page.locator("#route-origin").fill("Different place");
   await expect(hint).toHaveCount(0);
 });

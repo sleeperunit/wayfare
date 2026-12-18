@@ -5,11 +5,12 @@ import type { GeoFix } from "../bridge/device_bridge";
 import { formatGeolocationError } from "../bridge/web_device_bridge";
 import { isNigerianPoint } from "../domain/directory_places";
 import type { CustomEndpointPin } from "../domain/offline_router";
+import { mapSegments } from "../domain/road_sections";
 import {
   NATIONWIDE_PRIMARY_HUB_SLUGS,
   NIGERIA_STATES,
 } from "../packs/nigeria_states";
-import type { CompiledCityPack, ItineraryResult, RouteLegOption, StopZoneItem } from "../types";
+import type { CompiledCityPack, ItineraryResult, StopZoneItem } from "../types";
 import { DissolveInput } from "./DissolveInput";
 import { PlaceReport } from "./PlaceReport";
 import { matchesStateView, pinDetails, type MapStop } from "./transit_map_stops";
@@ -57,9 +58,6 @@ interface TransitMapProps {
 
 const PUBLIC_VECTOR_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 
-function isApproximateStreetLeg(leg: RouteLegOption): boolean {
-  return !leg.hasRoadPreview && (Boolean(leg.roadWaypoints) || !leg.corridorSlug);
-}
 
 const MAJOR_HUB_SLUGS = new Set([
   ...NATIONWIDE_PRIMARY_HUB_SLUGS,
@@ -448,7 +446,8 @@ export function TransitMap({
   const isAreaView = Boolean(selectedState) || displayRegion === "rivers-abia";
   const streetStops = isAreaView ? focusedStops : allStops;
   const streetCorridors = isAreaView ? focusedCorridors : allCorridors;
-  const streetLegs = useStreetLegs(activeItinerary, isVectorReady && isOnline && !isTracingRoute && !isAreaView);
+  const streetLegs = useStreetLegs(activeItinerary, isOnline && !isTracingRoute && !isAreaView);
+  const segments = useMemo(() => streetLegs.flatMap(mapSegments), [streetLegs]);
 
   const computedBounds: GeoBounds = useMemo(() => {
     let minLon = 180;
@@ -469,11 +468,9 @@ export function TransitMap({
         maxLat = Math.max(maxLat, lat);
       }
     }
-    for (const leg of activeItinerary?.legs ?? []) {
-      if (isAreaView) {
-        continue;
-      }
-      for (const [lon, lat] of leg.coordinates) {
+    for (const segment of segments) {
+      if (isAreaView) continue;
+      for (const [lon, lat] of segment.coordinates) {
         minLon = Math.min(minLon, lon);
         maxLon = Math.max(maxLon, lon);
         minLat = Math.min(minLat, lat);
@@ -495,7 +492,7 @@ export function TransitMap({
       minLat: minLat - latPad,
       maxLat: maxLat + latPad,
     };
-  }, [activeItinerary, focusedCorridors, focusedStops, isAreaView, selectedState]);
+  }, [segments, focusedCorridors, focusedStops, isAreaView, selectedState]);
 
   const frozenTraceBoundsRef = useRef<GeoBounds | null>(null);
   if (isTracingRoute) {
@@ -791,18 +788,16 @@ export function TransitMap({
     const activeSrc = map.getSource("wayfare-active-route") as GeoJSONSource | undefined;
     activeSrc?.setData({
       type: "FeatureCollection",
-      features: streetLegs
-        .filter((leg) => leg.coordinates.length >= 2)
-        .map((leg) => ({
-          type: "Feature" as const,
-          properties: { approximate: isApproximateStreetLeg(leg) },
-          geometry: {
-            type: "LineString" as const,
-            coordinates: leg.coordinates.map(([lon, lat]) => [lon, lat]),
-          },
-        })),
+      features: segments.map(({ coordinates, approximate }) => ({
+        type: "Feature" as const,
+        properties: { approximate },
+        geometry: {
+          type: "LineString" as const,
+          coordinates: coordinates.map(([lon, lat]) => [lon, lat]),
+        },
+      })),
     });
-  }, [isVectorReady, streetLegs]);
+  }, [isVectorReady, segments]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
@@ -1658,10 +1653,9 @@ export function TransitMap({
                 style={{ paddingInline: "0.7rem", pointerEvents: "none" }}
               >
                 <span>Tap the map to drop a pin</span>
-                {streetLegs.some((leg) => leg.hasRoadPreview) ? <span> · Driving preview</span> : null}
-                {streetLegs.some(isApproximateStreetLeg) ? (
-                  <span> · Dashed paths are estimates</span>
-                ) : null}
+                {streetLegs.some((leg) => leg.hasRoadPreview || leg.roadSection) ? <span> · Driving preview</span> : null}
+                {segments.some((segment) => segment.approximate) ? <span> · Dashed paths are estimates</span> : null}
+                {streetLegs.length > 0 && !segments.length ? <span> · Pins only, no road preview</span> : null}
               </span>
             ) : null}
           </>
@@ -1751,54 +1745,52 @@ export function TransitMap({
             ))}
 
 
-            {(activeItinerary?.legs ?? [])
-              .filter((leg) => leg.coordinates.length >= 2)
-              .map((leg, idx) => {
-                const pathData = formatSmoothPath(leg.coordinates);
-                if (leg.legKind === "walk_transfer" || (!leg.corridorSlug && !leg.hasRoadPreview)) {
-                  return (
-                    <path
-                      key={`approximation-${idx}`}
-                      d={pathData}
-                      fill="none"
-                      stroke="var(--accent-amber)"
-                      strokeWidth="3.2"
-                      strokeDasharray="5 6"
-                      strokeLinecap="round"
-                    />
-                  );
-                }
+            {segments.map(({ coordinates, approximate }, idx) => {
+              const pathData = formatSmoothPath(coordinates);
+              if (approximate) {
                 return (
-                  <g key={`active-leg-${idx}`}>
-                    <path
-                      d={pathData}
-                      fill="none"
-                      stroke="var(--accent-emerald)"
-                      strokeWidth="9"
-                      strokeOpacity="0.22"
-                      strokeLinecap="round"
-                      filter="url(#corridor-glow)"
-                    />
-                    <path
-                      d={pathData}
-                      fill="none"
-                      stroke="var(--accent-emerald)"
-                      strokeWidth="4.4"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    <path
-                      d={pathData}
-                      fill="none"
-                      stroke="#ecfdf5"
-                      strokeWidth="2"
-                      strokeDasharray="6 22"
-                      strokeLinecap="round"
-                      className="corridor-flow-dash"
-                    />
-                  </g>
+                  <path
+                    key={`approximation-${idx}`}
+                    d={pathData}
+                    fill="none"
+                    stroke="var(--accent-amber)"
+                    strokeWidth="3.2"
+                    strokeDasharray="5 6"
+                    strokeLinecap="round"
+                  />
                 );
-              })}
+              }
+              return (
+                <g key={`active-leg-${idx}`}>
+                  <path
+                    d={pathData}
+                    fill="none"
+                    stroke="var(--accent-emerald)"
+                    strokeWidth="9"
+                    strokeOpacity="0.22"
+                    strokeLinecap="round"
+                    filter="url(#corridor-glow)"
+                  />
+                  <path
+                    d={pathData}
+                    fill="none"
+                    stroke="var(--accent-emerald)"
+                    strokeWidth="4.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d={pathData}
+                    fill="none"
+                    stroke="#ecfdf5"
+                    strokeWidth="2"
+                    strokeDasharray="6 22"
+                    strokeLinecap="round"
+                    className="corridor-flow-dash"
+                  />
+                </g>
+              );
+            })}
 
             {/* Clickable Stops & Non-Overlapping Labels */}
             {hubRenderNodes.map((node) => {

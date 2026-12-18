@@ -1,4 +1,5 @@
 import { haversineDistanceMeters } from "../domain/offline_graph";
+import { accessGaps, accessLimit, MAX_OFFSET_METERS } from "../domain/road_sections";
 import { resolveApiUrl } from "./client";
 
 export type LonLatPair = readonly [number, number];
@@ -7,6 +8,7 @@ type Path = readonly LonLatPair[];
 interface RoadMiss {
   readonly failureReason: "no_segment" | "no_route";
   readonly unmatchedWaypoint?: number;
+  readonly roadSection?: Path;
 }
 export interface RoadPreview extends Partial<RoadMiss> {
   readonly coordinates: Path;
@@ -22,7 +24,7 @@ interface PendingPreview {
 
 const PREVIEW_TIMEOUT_MS = 7_500;
 const CANCEL_GRACE_MS = 300;
-export const MAX_OFFSET_METERS = 25;
+
 const MAX_CACHE_ENTRIES = 24;
 const MAX_WAYPOINTS = 60;
 const CACHE_TTL_MS = 15 * 60_000;
@@ -32,7 +34,7 @@ const pending = new Map<string, PendingPreview>();
 
 /** Keep directed geometry in memory only. Never treat a failed preview as a road. */
 export async function snapWaypointsToStreets(
-  waypoints: Path, externalSignal?: AbortSignal,
+  waypoints: Path, externalSignal?: AbortSignal, purpose: "trace" | "display" = "trace",
 ): Promise<RoadPreview> {
   const points = waypoints.filter(([lon, lat], index) => {
     const previous = waypoints[index - 1];
@@ -40,10 +42,11 @@ export async function snapWaypointsToStreets(
   });
   const fallback = { coordinates: points, didSnap: false };
   if (externalSignal?.aborted || points.length < 2 || points.length > MAX_WAYPOINTS) return fallback;
-  const key = waypointPath(points);
+  const includeSection = purpose === "display" && points.length === 2;
+  const key = `${includeSection ? "display" : "trace"}:${waypointPath(points)}`;
   const cached = previews.get(key);
   const result = cached && cached.expires > Date.now()
-    ? cached.result : await sharePreview(key, points, externalSignal);
+    ? cached.result : await sharePreview(key, points, includeSection, externalSignal);
   if (!result || externalSignal?.aborted) return fallback;
   if ("failureReason" in result) return { ...fallback, ...result };
   // The provider rounds to six decimals. Check the actual caller's pins before anchoring.
@@ -56,8 +59,8 @@ function waypointPath(points: Path): string {
   return points.map(([lon, lat]) => `${lon.toFixed(6)},${lat.toFixed(6)}`).join(";");
 }
 
-function sharePreview(key: string, points: Path, signal?: AbortSignal): Promise<PreviewResult | null> {
-  const request = pending.get(key) ?? startPreview(key, points);
+function sharePreview(key: string, points: Path, includeSection: boolean, signal?: AbortSignal): Promise<PreviewResult | null> {
+  const request = pending.get(key) ?? startPreview(key, points, includeSection);
   globalThis.clearTimeout(request.cancelTimer);
   request.consumers += 1;
   if (!signal) return request.result;
@@ -81,10 +84,10 @@ function sharePreview(key: string, points: Path, signal?: AbortSignal): Promise<
   });
 }
 
-function startPreview(key: string, points: Path): PendingPreview {
+function startPreview(key: string, points: Path, includeSection: boolean): PendingPreview {
   const controller = new AbortController();
   const timer = globalThis.setTimeout(() => controller.abort(), PREVIEW_TIMEOUT_MS);
-  const result = requestPreview(points, controller.signal).then((preview) => {
+  const result = requestPreview(points, controller.signal, includeSection).then((preview) => {
     if (!preview || controller.signal.aborted) return null;
     const ttl = "failureReason" in preview ? MISS_TTL_MS : CACHE_TTL_MS;
     previews.delete(key);
@@ -100,26 +103,31 @@ function startPreview(key: string, points: Path): PendingPreview {
   return request;
 }
 
-async function requestPreview(points: Path, signal: AbortSignal): Promise<PreviewResult | null> {
+async function requestPreview(points: Path, signal: AbortSignal, includeSection: boolean): Promise<PreviewResult | null> {
   const response = await fetch(resolveApiUrl("/api/v1/routes/trace-preview"), {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ waypoints: points, snap_to_roads: true }), signal,
+    body: JSON.stringify({ waypoints: points, snap_to_roads: true, include_road_section: includeSection || undefined }), signal,
   });
   // Only a missing API triggers the legacy static-site fallback, never a provider refusal or timeout.
-  if (response.status === 404 && !signal.aborted) return requestStaticPreview(points, signal);
+  if (response.status === 404 && !signal.aborted) return requestStaticPreview(points, signal, includeSection);
   if (!response.ok) return null;
   const preview = await response.json() as {
     snapped_to_roads?: boolean; coordinates?: unknown; failure_reason?: unknown; unmatched_waypoint?: unknown;
+    road_section?: unknown;
   };
   if (preview.snapped_to_roads === true) return directedPreview(preview.coordinates, points);
   if (preview.snapped_to_roads !== false) return null;
+  if (includeSection && preview.failure_reason === "no_segment" && preview.road_section) {
+    return partialPreview(preview.road_section, points);
+  }
   return roadMiss(preview.failure_reason, preview.unmatched_waypoint, points.length);
 }
 
-async function requestStaticPreview(points: Path, signal: AbortSignal): Promise<PreviewResult | null> {
+async function requestStaticPreview(points: Path, signal: AbortSignal, includeSection: boolean): Promise<PreviewResult | null> {
   const base = import.meta.env.VITE_OSRM_BASE_URL?.trim() || "https://router.project-osrm.org";
   const path = waypointPath(points);
-  const radiuses = points.map(() => MAX_OFFSET_METERS).join(";");
+  const radius = includeSection ? accessLimit(points) : MAX_OFFSET_METERS;
+  const radiuses = points.map(() => radius).join(";");
   const url = `${base.replace(/\/+$/, "")}/route/v1/driving/${path}?overview=full&geometries=geojson&radiuses=${radiuses}`;
   const response = await fetch(url, { signal });
   if (!response.ok && response.status !== 400) return null;
@@ -132,7 +140,17 @@ async function requestStaticPreview(points: Path, signal: AbortSignal): Promise<
     return roadMiss("no_segment", Number(match?.[1]), points.length);
   }
   if (!response.ok || payload.code !== "Ok") return null;
-  return directedPreview(payload.routes?.[0]?.geometry?.coordinates, points);
+  const coordinates = payload.routes?.[0]?.geometry?.coordinates;
+  return directedPreview(coordinates, points) ?? (includeSection ? partialPreview(coordinates, points) : null);
+}
+
+function partialPreview(section: unknown, pins: Path): RoadMiss | null {
+  if (!Array.isArray(section) || section.length < 2 || !section.every(isCoordinate)) return null;
+  const [start, end] = accessGaps(pins, section);
+  const largest = Math.max(start, end);
+  if (largest <= MAX_OFFSET_METERS || largest > accessLimit(pins)) return null;
+  const unmatchedWaypoint = Math.min(start, end) > MAX_OFFSET_METERS ? undefined : start > end ? 0 : 1;
+  return { failureReason: "no_segment", unmatchedWaypoint, roadSection: section };
 }
 
 function roadMiss(reason: unknown, index: unknown, count: number): RoadMiss | null {

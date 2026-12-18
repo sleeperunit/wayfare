@@ -79,6 +79,7 @@ export interface RouteLegOption {
   readonly isInferred?: boolean;
   readonly roadWaypoints?: readonly (readonly [number, number])[];
   readonly hasRoadPreview?: boolean;
+  readonly roadSection?: readonly (readonly [number, number])[];
   readonly calloutLabel: string;
   readonly vehicleModes: readonly string[];
   readonly fareMin: number;

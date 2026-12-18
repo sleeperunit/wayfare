@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fareEndpoints, resolveSearchPins } from "./api/route_endpoints";
-import { MAX_OFFSET_METERS, snapWaypointsToStreets, type LonLatPair, type RoadPreview } from "./api/road_snapper";
+import { snapWaypointsToStreets, type LonLatPair, type RoadPreview } from "./api/road_snapper";
+import { accessGaps, MAX_OFFSET_METERS } from "./domain/road_sections";
 import { MAX_PIN_WALK_METERS } from "./domain/offline_graph";
 import { findOfflineItineraries, haversineDistanceMeters, type CustomEndpointPin } from "./domain/offline_router";
 import type { NigeriaStateMeta } from "./packs/nigeria_states";
@@ -86,16 +87,7 @@ function useItinerary(
   intent: SearchIntent, packs: readonly CompiledCityPack[], stops: readonly StopZoneItem[],
 ): CompletedSearch | null {
   const [completed, setCompleted] = useState<CompletedSearch | null>(null);
-  const worker = useRef<Worker | null>(null);
-  useEffect(() => {
-    if (typeof Worker === "undefined") return;
-    try {
-      worker.current = new Worker(new URL("./workers/routing.worker.ts", import.meta.url), { type: "module" });
-    } catch {
-      return; // Some browsers restrict worker creation; use the same router on the main thread.
-    }
-    return () => { worker.current?.terminate(); worker.current = null; };
-  }, []);
+  const worker = useRoutingWorker();
 
   useEffect(() => {
     if (intent.phase !== "routing") return;
@@ -115,10 +107,10 @@ function useItinerary(
     const pins = !intent.hint && pinnedWaypoints(intent.route, stops);
     if (!pins) return () => controller.abort();
     const timer = window.setTimeout(async () => {
-      const preview = await snapWaypointsToStreets(pins, signal);
+      const preview = await snapWaypointsToStreets(pins, signal, "display");
       if (signal.aborted) return;
-      if (preview.didSnap) return dispatch(preview.coordinates);
       roadHint = roadPreviewHint(preview);
+      if (preview.didSnap || preview.roadSection) return dispatch(preview);
       if (roadHint) publish();
     }, PIN_PREVIEW_DELAY_MS);
     return () => { window.clearTimeout(timer); controller.abort(); };
@@ -126,6 +118,20 @@ function useItinerary(
 
   // Never render the previous card, even during the render before effect cleanup.
   return completed?.intent === intent && completed.packs === packs ? completed : null;
+}
+
+function useRoutingWorker() {
+  const worker = useRef<Worker | null>(null);
+  useEffect(() => {
+    if (typeof Worker === "undefined") return;
+    try {
+      worker.current = new Worker(new URL("./workers/routing.worker.ts", import.meta.url), { type: "module" });
+    } catch {
+      return; // Some browsers restrict worker creation; use the same router on the main thread.
+    }
+    return () => { worker.current?.terminate(); worker.current = null; };
+  }, []);
+  return worker;
 }
 
 function createDispatcher(
@@ -146,12 +152,15 @@ function createDispatcher(
   }, { signal });
   worker?.addEventListener("error", runLocally, { signal });
 
-  return (directRoadCoordinates?: readonly LonLatPair[]): void => {
+  return (preview?: RoadPreview): void => {
     if (signal.aborted) return;
     const { originQuery, destinationQuery, originPin, destinationPin } = route;
     pending = {
       requestId: crypto.randomUUID(), packs, originQuery, destinationQuery,
-      customEndpoints: { originPin, destinationPin, directRoadCoordinates },
+      customEndpoints: {
+        originPin, destinationPin, directRoadCoordinates: preview?.didSnap ? preview.coordinates : undefined,
+        roadSection: preview?.roadSection,
+      },
     };
     if (worker) worker.postMessage(pending);
     else runLocally();
@@ -169,10 +178,19 @@ function pinnedWaypoints(route: RouteSelection, stops: readonly StopZoneItem[]):
 }
 
 function roadPreviewHint(preview: RoadPreview): string | undefined {
+  if (preview.roadSection) {
+    const [start, end] = accessGaps(preview.coordinates, preview.roadSection);
+    const gaps = [
+      start > MAX_OFFSET_METERS && `starts about ${Math.round(start / 10) * 10} m from your starting pin`,
+      end > MAX_OFFSET_METERS && `ends about ${Math.round(end / 10) * 10} m from your destination pin`,
+    ].filter(Boolean).join(" and ");
+    return `The driving route ${gaps}. Check access on Street Map. Dashed gaps are not walking directions.`;
+  }
   if (preview.failureReason === "no_route") {
     return "No driving route was found between these pins. Check both entrances on Street Map.";
   }
-  if (preview.failureReason !== "no_segment") return;
+  if (preview.didSnap) return;
+  if (preview.failureReason !== "no_segment") return "Road preview unavailable. Try Show Route again.";
   const pin = ["your starting pin", "your destination pin"][preview.unmatchedWaypoint ?? -1] ?? "one of your pins";
   return `No drivable road was found within ${MAX_OFFSET_METERS} m of ${pin}. Choose a nearby road or entrance on Street Map.`;
 }

@@ -25,7 +25,8 @@ export interface CustomEndpointPin {
 export interface CustomEndpointsInput {
   readonly originPin?: CustomEndpointPin | null;
   readonly destinationPin?: CustomEndpointPin | null;
-  readonly directRoadCoordinates?: readonly (readonly [number, number])[];
+  readonly directRoadCoordinates?: RoadCoordinates;
+  readonly roadSection?: RoadCoordinates;
 }
 
 type RouteEndpoint = { readonly name: string } & (
@@ -101,8 +102,7 @@ export function findOfflineItineraries(
   };
 
   if (origin.pin || destination.pin) {
-    const road = customEndpoints?.directRoadCoordinates;
-    const leg = estimatePinLeg(origin, destination, road, findHubPath);
+    const leg = estimatePinLeg(origin, destination, customEndpoints, findHubPath);
     return leg ? [buildItineraryResult("Estimated route", [leg])] : [];
   }
 
@@ -208,7 +208,7 @@ function stitchEdgeCoordinates(edges: readonly GraphEdge[]): (readonly [number, 
 function estimatePinLeg(
   origin: RouteEndpoint,
   destination: RouteEndpoint,
-  directRoad: RoadCoordinates | undefined,
+  preview: CustomEndpointsInput | undefined,
   findHubPath: () => GraphEdge[],
 ): RouteLegOption | null {
   const start = origin.pin ? origin.pin : origin.hub;
@@ -217,10 +217,12 @@ function estimatePinLeg(
     start.latitude, start.longitude, end.latitude, end.longitude,
   );
   if (crowMeters < MIN_PIN_DISTANCE_METERS) return null;
+  const directRoad = preview?.directRoadCoordinates;
   const hasRoadPreview = Boolean(directRoad && directRoad.length >= 2 && crowMeters > MAX_PIN_WALK_METERS);
+  const roadSection = hasRoadPreview ? undefined : preview?.roadSection;
   const coordinates = hasRoadPreview && directRoad
     ? directRoad
-    : estimatePinRoad(start, end, crowMeters, crowMeters <= MAX_PIN_WALK_METERS ? [] : findHubPath());
+    : estimatePinRoad(start, end, crowMeters, roadSection || crowMeters <= MAX_PIN_WALK_METERS ? [] : findHubPath());
   const endpoints = {
     originName: origin.name,
     destinationName: destination.name,
@@ -246,7 +248,7 @@ function estimatePinLeg(
       boardingHint: `About ${Math.round(crowMeters)} m in a straight line. Check pedestrian access.`,
     };
   }
-  return { ...endpoints, ...estimateTransit(origin, coordinates) };
+  return { ...endpoints, roadSection, ...estimateTransit(origin, roadSection ?? coordinates) };
 }
 
 function estimatePinRoad(

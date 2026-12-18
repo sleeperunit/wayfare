@@ -170,8 +170,8 @@ describe("TransitMap endpoint inspection", () => {
     const props = { ...mapProps, onPickOrigin: vi.fn() };
     const { rerender } = render(<TransitMap {...props} activeItinerary={estimate!} />);
     await openStreetMap();
-    expect(activeRoute.mock.lastCall?.[0].features[0].properties.approximate).toBe(true);
-    expect(screen.getByText(/Dashed paths are estimates/)).toBeTruthy();
+    expect(activeRoute.mock.lastCall?.[0].features).toEqual([]);
+    expect(screen.getByText(/Pins only, no road preview/)).toBeTruthy();
     const directRoadCoordinates = [[7.4997195, 5.4991309], [7.488493, 5.507493], [7.4821, 5.534458]] as const;
     const [preview] = findOfflineItineraries(BUNDLED_CITY_PACKS, originPin.label, destination, {
       originPin, directRoadCoordinates,

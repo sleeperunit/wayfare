@@ -22,11 +22,11 @@ export function useStreetLegs(itinerary: ItineraryResult | null, enabled: boolea
     async function refineNext(): Promise<void> {
       const leg = pending.shift();
       if (!leg?.roadWaypoints || controller.signal.aborted) return;
-      const road = await snapWaypointsToStreets(leg.roadWaypoints, controller.signal);
+      const road = await snapWaypointsToStreets(leg.roadWaypoints, controller.signal, "display");
       if (controller.signal.aborted) return;
-      if (road.didSnap) {
+      if (road.didSnap || road.roadSection) {
         refined = refined.map((current) => current !== leg ? current : {
-          ...leg, coordinates: road.coordinates, hasRoadPreview: true,
+          ...leg, coordinates: road.coordinates, hasRoadPreview: road.didSnap, roadSection: road.roadSection,
         });
         setPreview({ original: legs, refined });
       }

@@ -157,7 +157,8 @@ async def preview_traced_route_geometry(
             routed = await preview_road_route(
                 cleaned_waypoints,
                 base_url=str(settings.osrm_base_url),
-                timeout_seconds=3.5,
+                # Only multi-stop traces need time reserved for a second request.
+                timeout_seconds=_PREVIEW_DEADLINE_SECONDS if len(cleaned_waypoints) == 2 else 3.5,
                 simplify_tolerance=TRACE_SIMPLIFY_DEGREES,
                 include_road_section=payload.include_road_section,
             )

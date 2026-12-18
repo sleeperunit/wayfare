@@ -35,9 +35,9 @@ describe("street previews", () => {
     expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body)).waypoints).toEqual([start, end]);
     expect(trip?.legs[0]?.coordinates).toEqual([start, end]);
     expect(result.current[0]?.coordinates).toEqual([start, midpoint, end]);
-    expect((await snapWaypointsToStreets([start, end])).didSnap).toBe(true);
+    expect((await snapWaypointsToStreets([start, end], undefined, "display")).didSnap).toBe(true);
     expect(request).toHaveBeenCalledTimes(1);
-    expect((await snapWaypointsToStreets([end, start])).didSnap).toBe(false);
+    expect((await snapWaypointsToStreets([end, start], undefined, "display")).didSnap).toBe(false);
     expect(request).toHaveBeenCalledTimes(2);
   });
 

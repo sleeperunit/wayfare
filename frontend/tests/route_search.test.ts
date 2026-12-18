@@ -127,6 +127,24 @@ describe("route selection", () => {
     expect(result.current.searchHint).toBeUndefined();
   });
 
+  it("retries a temporary failure on Show Route and clears the warning on success", async () => {
+    vi.useFakeTimers();
+    const request = vi.fn().mockResolvedValueOnce(new Response(null, { status: 503 }));
+    vi.stubGlobal("fetch", request);
+    const { result } = renderHook(() => useRouteSearch(BUNDLED_CITY_PACKS, stops));
+    act(() => result.current.changeOrigin(custom.label, custom));
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(result.current.searchHint).toContain("Try Show Route again");
+    const [start, end] = JSON.parse(request.mock.calls[0]?.[1].body).waypoints;
+    const coordinates = [start, [6.996, 4.856], end];
+    request.mockResolvedValueOnce(Response.json({ snapped_to_roads: true, coordinates }));
+    await act(() => result.current.search());
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(result.current.searchHint).toBeUndefined();
+    expect(result.current.itinerary?.legs[0]?.coordinates).toEqual(coordinates);
+  });
+
   it.each([true, false])("ignores a late preview after changing routes (snapped: %s)", async (snapped) => {
     vi.useFakeTimers();
     const pin = { ...custom, longitude: snapped ? 6.93 : 6.94 };

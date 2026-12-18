@@ -12,7 +12,9 @@ Built around community-contributed data and offline routing, Wayfare makes navig
 
 - **Offline-First Route Discovery**: City Packs cover selected transport hubs in all 36 states and the FCT. Directory pins do not establish a transit service or a fare. A `+` after the price means some legs are unpriced. OSRM road previews are driving estimates, not verified transit or pedestrian directions.
 
-- **Interactive Route Mapping**: Switch between an offline schematic diagram and an online MapLibre street map. Edit routes, reposition stops, align paths with roads, and share route updates with nearby commuters. A new trace records geometry only; vehicle modes and fares come from separate reports.
+- **Interactive Route Mapping**: Both Diagram and Street Map use road previews when online. If a pin is off-road, the mapped driving section is shown separately from dashed access gaps. These gaps are not walking directions. Without a road shape, Wayfare shows the pins rather than drawing an invented driving route. A new community trace records geometry only; vehicle modes and fares come from separate reports.
+
+- **Road previews**: `POST /api/v1/routes/trace-preview` keeps a 25 m snap limit. For two-point display previews only, `include_road_section: true` also permits a separate `road_section` with gaps up to 250 m or 10% of the straight-line distance per end, whichever is smaller. In that case `snapped_to_roads` is false and `coordinates` still contains the requested pins. This never applies to stored geometry or intermediate stops.
 
 - **Route Results**: The offline router and `GET /api/v1/routes/search` distinguish direct rides, connections and estimates. Read `legs` in order, including walking transfers. `transfer_count` counts changes between rides. Check `is_inferred` on each leg and `has_unpriced_legs` before treating the sum of known fares as the full trip price.
 
@@ -120,7 +122,7 @@ docker compose up -d --build
 | `RATE_LIMIT_REQUESTS_PER_MINUTE` | No | `60` | Per-device / IP token-bucket request limit |
 | `SURVEY_SCHEDULER_ENABLED` | No | `true` | Enables background staleness micro-survey worker |
 | `SURVEY_SCHEDULER_INTERVAL_SECONDS` | No | `1200` | Interval between background survey cycles |
-| `ROAD_ROUTING_ENABLED` | No | `true` | Enables server-side OSRM street snapping for traced routes |
+| `ROAD_ROUTING_ENABLED` | No | `true` | Enables server-side OSRM previews and street snapping for traced routes |
 | `OSRM_BASE_URL` | No | `https://router.project-osrm.org` | OSRM HTTP routing base URL (point to self-hosted OSRM in high-volume prod) |
 | `VITE_OSRM_BASE_URL` | No | `https://router.project-osrm.org` | Browser fallback for static deployments when the preview API returns 404. Road preview sends ordered coordinates to the configured routing service. Dashed lines on Street Map are approximate, not directions. |
 | `VITE_PHOTON_URL` | No | `https://photon.komoot.io/api/` | Photon-compatible search endpoint. The [demo server](https://github.com/komoot/photon#demo-server) is for very occasional searches only. Use a managed or self-hosted instance for production. The browser sends typed search text and the selected state's center, not a GPS bias. |
