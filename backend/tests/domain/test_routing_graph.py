@@ -102,39 +102,54 @@ def test_should_only_serve_declared_stops_at_distinct_ordered_interior_vertices(
     assert graph["start"][-1].is_community_traced == (status == "community_traced")
 
 
-def test_should_route_choba_to_mile1_as_single_direct_itinerary() -> None:
-    # Arrange
+def test_should_keep_reported_fare_and_callout_when_second_ride_is_unpriced() -> None:
+    stops, corridors = _load_all_pack_graph()
+    priced = [
+        replace(route, fare_min=250, fare_max=350, callout_label="Rumuokoro")
+        if route.slug == "ph-choba-rumuokoro"
+        else route
+        for route in corridors
+    ]
+
+    (trip,) = find_itineraries(stops, priced, "uniport", "mile 1")
+
+    assert trip.strategy_label == "Connecting route"
+    assert trip.transfer_count == 1
+    assert trip.has_unpriced_legs
+    assert (trip.total_fare_min, trip.total_fare_max) == (250, 350)
+    first, second = trip.legs
+    assert first.callout_label == "Rumuokoro"
+    assert first.destination_name == second.origin_name == "Rumuokoro Junction"
+    assert second.corridor_slug == "ph-rumuokoro-mile1"
+    assert second.fare_max == 0
+
+
+def test_should_show_change_at_isi_gate_when_routing_world_bank_to_umudike() -> None:
     stops, corridors = _load_all_pack_graph()
 
-    # Act
-    itineraries = find_itineraries(stops, corridors, "uniport", "mile 1")
+    (trip,) = find_itineraries(stops, corridors, "world bank", "mouau")
 
-    # Assert
-    assert len(itineraries) == 1
-    direct_option = itineraries[0]
-    assert direct_option.strategy_label == "Direct"
-    assert direct_option.transfer_count == 0
-    assert len(direct_option.legs) == 1
-    assert direct_option.legs[0].callout_label == ""
-    assert direct_option.total_fare_min == 0
-    assert direct_option.total_fare_max == 0
-    assert "Choba" in direct_option.legs[0].origin_name
-    assert "Mile 1" in direct_option.legs[0].destination_name
+    assert trip.strategy_label == "Connecting route"
+    assert trip.transfer_count == 1
+    first, second = trip.legs
+    assert first.corridor_slug == "um-worldbank-isigate"
+    assert first.destination_name == second.origin_name == "Isi Gate Central Hub"
+    assert second.corridor_slug == "um-isigate-umudike"
 
 
-def test_should_route_world_bank_to_umudike_as_single_direct_itinerary() -> None:
-    # Arrange
+def test_should_distinguish_estimates_and_walking_from_declared_rides() -> None:
     stops, corridors = _load_all_pack_graph()
+    (connection,) = find_itineraries(stops, corridors, "FMC Umuahia", "Okpara Square")
+    (subsegment,) = find_itineraries(stops, corridors, "Isi Gate", "Low Cost")
+    (walk,) = find_itineraries(stops, [], "Isi Gate", "Okpara Square")
 
-    # Act
-    itineraries = find_itineraries(stops, corridors, "world bank", "mouau")
-
-    # Assert
-    assert len(itineraries) == 1
-    direct_option = itineraries[0]
-    assert direct_option.strategy_label == "Direct"
-    assert direct_option.transfer_count == 0
-    assert len(direct_option.legs) == 1
+    assert connection.strategy_label == "Connecting route"
+    assert connection.transfer_count == 0
+    assert [leg.leg_kind for leg in connection.legs] == ["transit", "walk_transfer"]
+    assert subsegment.strategy_label == walk.strategy_label == "Estimated route"
+    assert subsegment.legs[0].is_inferred
+    assert walk.legs[0].vehicle_modes == ("walk",)
+    assert not walk.has_unpriced_legs
 
 
 def test_should_route_cross_state_from_port_harcourt_to_umuahia() -> None:
@@ -165,14 +180,15 @@ def test_should_route_nationwide_with_direct_first_and_clean_disambiguation() ->
     far_north = find_itineraries(stops, corridors, "sabon gari kano", "maiduguri-kano-park")
 
     # Assert
-    assert lagos_urban and lagos_urban[0].transfer_count == 0
-    assert abuja_urban and abuja_urban[0].transfer_count == 0
-    assert interstate and interstate[0].transfer_count == 0
-    assert interstate[0].legs[0].callout_label == ""
-    assert lagos_to_ph and lagos_to_ph[0].transfer_count == 0
-    assert lagos_to_ph[0].legs[0].destination_name == "Waterlines Junction"
-    assert far_north and far_north[0].transfer_count == 0
-    assert lagos_urban[0].legs[0].destination_name == "Ajah Roundabout (Lagos)"
+    assert abuja_urban[0].strategy_label == "Direct"
+    assert abuja_urban[0].transfer_count == 0
+    assert lagos_urban[0].transfer_count == 1
+    assert lagos_urban[0].legs[-1].destination_name == "Ajah Roundabout (Lagos)"
+    assert interstate[0].transfer_count == 4
+    assert interstate[0].legs[-1].is_inferred
+    assert lagos_to_ph[0].transfer_count == 6
+    assert lagos_to_ph[0].legs[-1].destination_name == "Waterlines Junction"
+    assert far_north[0].transfer_count == 3
 
 
 @pytest.mark.parametrize(
@@ -217,7 +233,11 @@ def test_should_not_reference_return_geometry_when_only_a_reverse_estimate_exist
     estimated = find_itineraries(stops, [inbound], "rumuokoro", "choba-uniport")
     declared = find_itineraries(stops, [inbound], "choba-uniport", "rumuokoro")
 
+    assert estimated[0].strategy_label == "Estimated route"
+    assert estimated[0].legs[0].is_inferred
     assert estimated[0].legs[0].corridor_slug is None
+    assert declared[0].strategy_label == "Direct"
+    assert not declared[0].legs[0].is_inferred
     assert declared[0].legs[0].corridor_slug == inbound.slug
 
 

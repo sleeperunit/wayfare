@@ -27,6 +27,7 @@ class GraphEdge:
     estimated_minutes: int
     distance_meters: float
     boarding_hint: str
+    is_inferred: bool
     is_community_traced: bool = False
 
 
@@ -193,6 +194,7 @@ def _build_scaled_edge(
         estimated_minutes=minutes,
         distance_meters=distance_meters,
         boarding_hint=stop_by_slug[orig_slug].boarding_hint,
+        is_inferred=not is_full or not modes,
         is_community_traced=is_full and corridor.verification_status == "community_traced",
     )
 
@@ -267,6 +269,7 @@ def _reverse_transit_edge(
         estimated_minutes=edge.estimated_minutes,
         distance_meters=edge.distance_meters,
         boarding_hint=stop_by_slug[edge.destination_slug].boarding_hint,
+        is_inferred=True,
     )
 
 
@@ -319,5 +322,8 @@ def _walk_edge(
         fare_max=0,
         estimated_minutes=walk_minutes,
         distance_meters=distance_meters,
-        boarding_hint="Walk across junction to connecting bay",
+        boarding_hint=(
+            f"About {round(distance_meters)} m in a straight line. Check pedestrian access."
+        ),
+        is_inferred=True,
     )

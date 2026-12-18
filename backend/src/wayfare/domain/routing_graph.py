@@ -1,11 +1,10 @@
-"""Multi-criteria transit routing graph across road-aligned corridors and walking transfers."""
+"""Find a transit itinerary while preserving its individual rides and walking transfers."""
 
 from __future__ import annotations
 
 import heapq
 import re
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterator, Sequence
 
 from wayfare.domain.models import (
     CorridorEdge,
@@ -28,14 +27,6 @@ __all__ = [
     "merge_stops_by_slug",
     "resolve_stop_candidates",
 ]
-
-
-@dataclass(frozen=True, slots=True)
-class _StrategyProfile:
-    """Weighting strategy producing distinct pareto route recommendations."""
-
-    label: str
-    cost_fn: Callable[[GraphEdge, bool], float]
 
 
 def merge_stops_by_slug(stops: Sequence[StopZoneNode]) -> dict[str, StopZoneNode]:
@@ -65,22 +56,10 @@ def resolve_stop_candidates(
     limit: int = 3,
 ) -> list[StopZoneNode]:
     """Resolve at most one stop; a result limit must never hide ambiguity."""
-    normalized = _normalize_place_text(query_text)
-    if not normalized or limit < 1:
+    if limit < 1:
         return []
-    by_slug = merge_stops_by_slug(stops)
-    # Slugs are identifiers, not extra aliases made by removing their punctuation.
-    identified = by_slug.get(query_text.strip().lower())
-    if identified is not None:
-        return [identified]
-    matches = [stop for stop in by_slug.values() if _normalize_place_text(stop.name) == normalized]
-    if not matches:
-        matches = [
-            stop
-            for stop in by_slug.values()
-            if any(_normalize_place_text(alias) == normalized for alias in stop.aliases)
-        ]
-    return matches if len(matches) == 1 else []
+    match = _resolve_stop(merge_stops_by_slug(stops), query_text)
+    return [match] if match else []
 
 
 def find_itineraries(
@@ -92,188 +71,90 @@ def find_itineraries(
     max_walk_meters: float = DEFAULT_MAX_WALK_METERS,
     max_results: int = 3,
 ) -> list[ItineraryOption]:
-    """Compute the single 1-leg Direct A-to-B transit itinerary."""
+    """Return one connected itinerary, or none for ambiguous or unreachable endpoints."""
+    if max_results < 1:
+        return []
     stop_by_slug = merge_stops_by_slug(stops)
-    unique_stops = list(stop_by_slug.values())
-    origin_matches = resolve_stop_candidates(unique_stops, origin_query)
-    destination_matches = resolve_stop_candidates(unique_stops, destination_query)
-    if not origin_matches or not destination_matches:
+    origin = _resolve_stop(stop_by_slug, origin_query)
+    destination = _resolve_stop(stop_by_slug, destination_query)
+    if not origin or not destination or origin.slug == destination.slug:
         return []
     adjacency = build_routing_adjacency(stop_by_slug, corridors, max_walk_meters)
-    return _collect_distinct_itineraries(
-        origin_matches=origin_matches,
-        destination_slugs={stop.slug for stop in destination_matches},
-        stop_by_slug=stop_by_slug,
-        adjacency=adjacency,
-        strategies=_build_strategies(),
-        max_results=max_results,
-    )
+    direct = _priority_ride(adjacency[origin.slug], destination.slug)
+    edges = [direct] if direct else _find_path(origin.slug, destination.slug, adjacency)
+    return [_build_itinerary(edges, stop_by_slug)] if edges else []
+
+
+def _resolve_stop(by_slug: dict[str, StopZoneNode], query_text: str) -> StopZoneNode | None:
+    normalized = _normalize_place_text(query_text)
+    if not normalized:
+        return None
+    # Slugs are identifiers, not extra aliases made by removing their punctuation.
+    identified = by_slug.get(query_text.strip().lower())
+    if identified is not None:
+        return identified
+    matches = [stop for stop in by_slug.values() if _normalize_place_text(stop.name) == normalized]
+    if not matches:
+        matches = [
+            stop
+            for stop in by_slug.values()
+            if any(_normalize_place_text(alias) == normalized for alias in stop.aliases)
+        ]
+    return matches[0] if len(matches) == 1 else None
 
 
 def _normalize_place_text(raw_text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", raw_text.lower()).strip()
 
 
-def _build_strategies() -> tuple[_StrategyProfile, ...]:
-    return (
-        _StrategyProfile(
-            label="Direct",
-            cost_fn=lambda edge, is_transfer: (
-                (float(edge.estimated_minutes) + (edge.distance_meters / 1000.0) * 0.45)
-                * (0.55 if edge.is_community_traced else 1.0)
-                + (5.0 if is_transfer else 0.0)
-            ),
-        ),
-    )
+def _priority_ride(outgoing: Sequence[GraphEdge], destination_slug: str) -> GraphEdge | None:
+    for edge in outgoing:
+        if edge.leg_kind != "transit" or edge.destination_slug != destination_slug:
+            continue
+        if edge.is_community_traced or edge.fare_max > 0 or edge.callout_label.strip():
+            return edge
+    return None
 
 
-def _collect_distinct_itineraries(
-    *,
-    origin_matches: Sequence[StopZoneNode],
-    destination_slugs: set[str],
-    stop_by_slug: dict[str, StopZoneNode],
+def _find_path(
+    origin_slug: str,
+    destination_slug: str,
     adjacency: dict[str, list[GraphEdge]],
-    strategies: Sequence[_StrategyProfile],
-    max_results: int,
-) -> list[ItineraryOption]:
-    if origin_matches[0].slug in destination_slugs or max_results < 1:
-        return []
-    origin_slugs = [stop.slug for stop in origin_matches]
-    candidate_paths = _gather_strategy_paths(origin_slugs, destination_slugs, adjacency, strategies)
-    if not candidate_paths:
-        return []
-    primary_edges = candidate_paths[0][1]
-    return [_collapse_to_direct_itinerary(primary_edges, stop_by_slug)]
-
-
-def _gather_strategy_paths(
-    origin_slugs: Sequence[str],
-    destination_slugs: set[str],
-    adjacency: dict[str, list[GraphEdge]],
-    strategies: Sequence[_StrategyProfile],
-) -> list[tuple[str, list[GraphEdge]]]:
-    paths: list[tuple[str, list[GraphEdge]]] = []
-    priority_edge = _find_direct_priority_edge(origin_slugs, destination_slugs, adjacency)
-    if priority_edge is not None:
-        paths.append(("Direct", [priority_edge]))
-    for strategy in strategies:
-        path_edges = _run_dijkstra(origin_slugs, destination_slugs, adjacency, strategy.cost_fn)
-        if path_edges:
-            paths.append((strategy.label, path_edges))
-    return paths
-
-
-def _find_direct_priority_edge(
-    origin_slugs: Sequence[str],
-    destination_slugs: set[str],
-    adjacency: dict[str, list[GraphEdge]],
-) -> GraphEdge | None:
-    priced_direct: GraphEdge | None = None
-    for origin_slug in origin_slugs:
-        for edge in adjacency.get(origin_slug, []):
-            if edge.leg_kind != "transit" or edge.destination_slug not in destination_slugs:
-                continue
-            if edge.is_community_traced:
-                return edge
-            if priced_direct is None and (edge.fare_max > 0 or bool(edge.callout_label.strip())):
-                priced_direct = edge
-    return priced_direct
-
-
-def _collapse_to_direct_itinerary(
-    edges: Sequence[GraphEdge],
-    stop_by_slug: dict[str, StopZoneNode],
-) -> ItineraryOption:
-    if len(edges) == 1:
-        return _build_itinerary("Direct", edges, stop_by_slug)
-    first_edge = edges[0]
-    last_edge = edges[-1]
-    transit_edges = [edge for edge in edges if edge.leg_kind == "transit"]
-    all_priced = bool(transit_edges) and all(edge.fare_max > 0 for edge in transit_edges)
-    total_fare_min = sum(edge.fare_min for edge in transit_edges) if all_priced else 0
-    total_fare_max = sum(edge.fare_max for edge in transit_edges) if all_priced else 0
-    total_minutes = sum(edge.estimated_minutes for edge in edges)
-    merged_modes = tuple(
-        dict.fromkeys(mode for edge in transit_edges for mode in edge.vehicle_modes)
-    ) or ("bus",)
-    direct_leg = RouteLeg(
-        leg_kind="transit",
-        origin_name=stop_by_slug[first_edge.origin_slug].name,
-        destination_name=stop_by_slug[last_edge.destination_slug].name,
-        corridor_slug=None,
-        callout_label="",
-        vehicle_modes=merged_modes,
-        fare_min=total_fare_min,
-        fare_max=total_fare_max,
-        estimated_minutes=total_minutes,
-        boarding_hint=stop_by_slug[first_edge.origin_slug].boarding_hint,
-    )
-    return ItineraryOption(
-        strategy_label="Direct",
-        total_fare_min=total_fare_min,
-        total_fare_max=total_fare_max,
-        total_minutes=total_minutes,
-        transfer_count=0,
-        legs=(direct_leg,),
-    )
-
-
-def _run_dijkstra(
-    origin_slugs: Sequence[str],
-    destination_slugs: set[str],
-    adjacency: dict[str, list[GraphEdge]],
-    cost_fn: Callable[[GraphEdge, bool], float],
 ) -> list[GraphEdge]:
-    frontier: list[tuple[float, int, str, list[GraphEdge]]] = []
-    best_cost: dict[str, float] = {}
-    sequence_counter = 0
-    for origin_slug in origin_slugs:
-        best_cost[origin_slug] = 0.0
-        heapq.heappush(frontier, (0.0, sequence_counter, origin_slug, []))
-        sequence_counter += 1
+    # A sequence number keeps equal-cost paths in insertion order, as in the offline router.
+    frontier: list[tuple[float, int, str, list[GraphEdge]]] = [(0.0, 0, origin_slug, [])]
+    best_cost = {origin_slug: 0.0}
+    sequence = 0
     while frontier:
-        current_cost, _, current_slug, path_edges = heapq.heappop(frontier)
-        if current_slug in destination_slugs and path_edges:
-            return path_edges
-        if current_cost <= best_cost.get(current_slug, float("inf")):
-            sequence_counter = _expand_neighbors(
-                current_cost,
-                current_slug,
-                path_edges,
-                adjacency,
-                cost_fn,
-                best_cost,
-                frontier,
-                sequence_counter,
-            )
+        cost, _, slug, path = heapq.heappop(frontier)
+        if slug == destination_slug:
+            return path
+        if cost > best_cost[slug]:
+            continue
+        for edge, next_cost in _improvements(adjacency[slug], cost, bool(path), best_cost):
+            sequence += 1
+            target = edge.destination_slug
+            best_cost[target] = next_cost
+            heapq.heappush(frontier, (next_cost, sequence, target, [*path, edge]))
     return []
 
 
-def _expand_neighbors(
-    current_cost: float,
-    current_slug: str,
-    path_edges: list[GraphEdge],
-    adjacency: dict[str, list[GraphEdge]],
-    cost_fn: Callable[[GraphEdge, bool], float],
+def _improvements(
+    outgoing: Sequence[GraphEdge],
+    cost: float,
+    has_previous_leg: bool,
     best_cost: dict[str, float],
-    frontier: list[tuple[float, int, str, list[GraphEdge]]],
-    sequence_counter: int,
-) -> int:
-    for edge in adjacency.get(current_slug, []):
-        is_transfer = bool(path_edges) and edge.leg_kind == "transit"
-        next_cost = current_cost + cost_fn(edge, is_transfer)
+) -> Iterator[tuple[GraphEdge, float]]:
+    for edge in outgoing:
+        distance_cost = (edge.distance_meters / 1000.0) * 0.45
+        priority = 0.55 if edge.is_community_traced else 1.0
+        transfer_cost = 5.0 if has_previous_leg and edge.leg_kind == "transit" else 0.0
+        next_cost = cost + (edge.estimated_minutes + distance_cost) * priority + transfer_cost
         if next_cost < best_cost.get(edge.destination_slug, float("inf")):
-            best_cost[edge.destination_slug] = next_cost
-            heapq.heappush(
-                frontier,
-                (next_cost, sequence_counter, edge.destination_slug, [*path_edges, edge]),
-            )
-            sequence_counter += 1
-    return sequence_counter
+            yield edge, next_cost
 
 
 def _build_itinerary(
-    strategy_label: str,
     edges: Sequence[GraphEdge],
     stop_by_slug: dict[str, StopZoneNode],
 ) -> ItineraryOption:
@@ -289,15 +170,18 @@ def _build_itinerary(
             fare_max=edge.fare_max,
             estimated_minutes=edge.estimated_minutes,
             boarding_hint=edge.boarding_hint,
+            is_inferred=edge.is_inferred,
         )
         for edge in edges
     )
-    transit_legs = sum(1 for leg in legs if leg.leg_kind == "transit")
+    rides = [leg for leg in legs if leg.leg_kind == "transit"]
+    label = "Estimated route" if legs[0].is_inferred else "Direct"
     return ItineraryOption(
-        strategy_label=strategy_label,
-        total_fare_min=sum(leg.fare_min for leg in legs),
-        total_fare_max=sum(leg.fare_max for leg in legs),
+        strategy_label="Connecting route" if len(legs) > 1 else label,
+        total_fare_min=sum(leg.fare_min for leg in rides),
+        total_fare_max=sum(leg.fare_max for leg in rides),
         total_minutes=sum(leg.estimated_minutes for leg in legs),
-        transfer_count=max(0, transit_legs - 1),
+        transfer_count=max(0, len(rides) - 1),
+        has_unpriced_legs=any(leg.fare_max <= 0 for leg in rides),
         legs=legs,
     )

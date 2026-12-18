@@ -10,7 +10,9 @@ Built around community-contributed data and offline routing, Wayfare makes navig
 
 - **Offline-First Route Discovery**: Bundled City Packs contain selected transit hubs in all 36 states and the FCT, not a complete address directory. Offline searches use saved stop names and aliases. Online, select a landmark or street from the search results, or tap Street Map to drop a pin. A state choice biases searches without restricting them to that state. A `+` after the price means some legs are unpriced. OSRM road previews are driving estimates, not proof of a transit service or a pedestrian route.
 
-- **Interactive Route Mapping**: Switch between an offline schematic diagram and an online MapLibre street map. Edit routes, reposition stops, align paths with roads, and share route updates with nearby commuters.
+- **Interactive Route Mapping**: Switch between an offline schematic diagram and an online MapLibre street map. Edit routes, reposition stops, align paths with roads, and share route updates with nearby commuters. A new trace records geometry only; vehicle modes and fares come from separate reports.
+
+- **Route Results**: The offline router and `GET /api/v1/routes/search` distinguish direct rides, connections and estimates. Read `legs` in order, including walking transfers. `transfer_count` counts changes between rides. Check `is_inferred` on each leg and `has_unpriced_legs` before treating the sum of known fares as the full trip price.
 
 - **Community-Powered Fare Updates**: Record fares alongside transport modes, traffic conditions, boarding information, and optional GPS tracks. Select both locations to ask commuters about a fare. Choose travel areas, pause incoming fare questions, or turn notifications on and off in Settings.
 

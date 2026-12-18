@@ -1,4 +1,4 @@
-"""Integration tests for 1-leg direct routing, custom-stop edits, driver callouts, and Q&A."""
+"""Integration tests for transit routing, custom-stop edits, driver callouts, and Q&A."""
 
 from __future__ import annotations
 
@@ -10,6 +10,29 @@ from tests.integration.signing_helper import (
     register_test_device,
     signed_request,
 )
+
+
+async def test_should_expose_umuahia_transfers_and_inferred_legs_in_search(
+    runtime_bundle: tuple[httpx.AsyncClient, FastAPI, list[tuple[str, bytes]]],
+) -> None:
+    api_client, _, _ = runtime_bundle
+    connection = await api_client.get(
+        "/api/v1/routes/search", params={"origin": "World Bank", "destination": "MOUAU"}
+    )
+    estimate = await api_client.get(
+        "/api/v1/routes/search", params={"origin": "Isi Gate", "destination": "Low Cost"}
+    )
+
+    assert connection.status_code == estimate.status_code == 200
+    (trip,) = connection.json()["itineraries"]
+    assert trip["strategy_label"] == "Connecting route"
+    assert trip["transfer_count"] == 1
+    assert trip["has_unpriced_legs"] is True
+    first, second = trip["legs"]
+    assert first["destination_name"] == second["origin_name"] == "Isi Gate Central Hub"
+    (subsegment,) = estimate.json()["itineraries"]
+    assert subsegment["strategy_label"] == "Estimated route"
+    assert subsegment["legs"][0]["is_inferred"] is True
 
 
 async def test_should_reject_self_reply_expose_mine_and_sync_custom_stop_question_fare(

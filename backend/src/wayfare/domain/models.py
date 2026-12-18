@@ -213,6 +213,7 @@ class RouteLeg:
     fare_max: int
     estimated_minutes: int
     boarding_hint: str
+    is_inferred: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -224,4 +225,5 @@ class ItineraryOption:
     total_fare_max: int
     total_minutes: int
     transfer_count: int
+    has_unpriced_legs: bool
     legs: tuple[RouteLeg, ...]
