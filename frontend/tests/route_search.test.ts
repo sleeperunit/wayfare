@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as geocoder from "../src/api/geocoder";
 import { BUNDLED_CITY_PACKS } from "../src/packs/bundled_packs";
-import { loadLastRoute } from "../src/storage/route_selection";
+import { loadLastRoute, saveLastRoute } from "../src/storage/route_selection";
 import { useRouteSearch } from "../src/useRouteSearch";
 
 const stops = BUNDLED_CITY_PACKS.flatMap((pack) => pack.stops);
@@ -87,6 +87,63 @@ describe("route selection", () => {
       strategyLabel: "Estimated route", legs: [{ coordinates: road, corridorSlug: null, vehicleModes: [] }],
     });
     expect(result.current.targets?.prefill.originCoords).toEqual(start);
+  });
+
+  it("keeps the off-road start through a pack refresh and reuses its hint on Show Route", async () => {
+    vi.useFakeTimers();
+    const pin = { label: "Test pin", longitude: 6.972364, latitude: 5.412527, nearestStopSlug: "" };
+    const pins = [[pin.longitude, pin.latitude], [3.565154, 6.469806]];
+    saveLastRoute({ originQuery: pin.label, originPin: pin, destinationQuery: lagos[1], destinationPin: null });
+    let finish!: (response: Response) => void;
+    const request = vi.fn((_url: string, _options: RequestInit) => new Promise<Response>((resolve) => { finish = resolve; }));
+    vi.stubGlobal("fetch", request);
+    const { result, rerender } = renderHook((packs) => useRouteSearch(packs, stops), { initialProps: BUNDLED_CITY_PACKS });
+    expect(result.current.itinerary?.legs[0]?.coordinates).toEqual(pins);
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(request).toHaveBeenCalledTimes(1);
+    rerender([...BUNDLED_CITY_PACKS]);
+    await act(() => vi.advanceTimersByTimeAsync(600));
+    expect(request.mock.calls[0]?.[1].signal?.aborted).toBe(false);
+    await act(async () => finish(Response.json({
+      snapped_to_roads: false, coordinates: pins, failure_reason: "no_segment", unmatched_waypoint: 0,
+    })));
+    expect(result.current.searchHint).toContain("25 m of your starting pin");
+    await act(() => result.current.search());
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(result.current.searchHint).toContain("nearby road or entrance on Street Map");
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(result.current.targets?.prefill.originCoords).toEqual(pins[0]);
+    expect(result.current.itinerary?.legs[0]?.hasRoadPreview).toBe(false);
+    expect(loadLastRoute().originPin).toEqual(pin);
+    act(() => result.current.swap());
+    expect(result.current.searchHint).toBeUndefined();
+    request.mockResolvedValueOnce(Response.json({
+      snapped_to_roads: false, coordinates: [...pins].reverse(), failure_reason: "no_segment", unmatched_waypoint: 1,
+    }));
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(result.current.searchHint).toContain("your destination pin");
+    expect(request).toHaveBeenCalledTimes(2);
+    act(() => result.current.changeDestination("New place"));
+    expect(result.current.searchHint).toBeUndefined();
+  });
+
+  it.each([true, false])("ignores a late preview after changing routes (snapped: %s)", async (snapped) => {
+    vi.useFakeTimers();
+    const pin = { ...custom, longitude: snapped ? 6.93 : 6.94 };
+    let finish!: (response: Response) => void;
+    const request = vi.fn((_url: string, _options: RequestInit) => new Promise<Response>((resolve) => { finish = resolve; }));
+    vi.stubGlobal("fetch", request);
+    const { result } = renderHook(() => useRouteSearch(BUNDLED_CITY_PACKS, stops));
+    act(() => result.current.changeOrigin(pin.label, pin));
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    const earlier = JSON.parse(String(request.mock.calls[0]?.[1].body)).waypoints;
+    act(() => result.current.applyQuickRoute(...lagos));
+    await act(async () => finish(Response.json({
+      coordinates: earlier, snapped_to_roads: snapped, failure_reason: snapped ? undefined : "no_route",
+    })));
+    expect(result.current.searchHint).toBeUndefined();
+    expect(result.current.itinerary?.legs[0]?.originName).toBe(lagos[0]);
+    expect(result.current.targets?.prefill.destination).toBe(lagos[1]);
   });
 
   it("allows adding an unknown route but cannot manufacture coordinates to ask riders", async () => {

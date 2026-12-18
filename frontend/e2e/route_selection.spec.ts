@@ -8,6 +8,38 @@ const marketGate = {
   aliases: ["Market entrance"], latitude: 6.51, longitude: 3.38, source: "community", attribution: "Wayfare community",
 };
 
+test("shares a restored pin preview with Show Route and identifies the unmatched end", async ({ page }) => {
+  const pin = { label: "Test pin", longitude: 6.972364, latitude: 5.412527, nearestStopSlug: "" };
+  const coordinates = [[pin.longitude, pin.latitude], [3.565154, 6.469806]];
+  await page.addInitScript((saved) => localStorage.setItem("wayfare-last-route", JSON.stringify(saved)), {
+    originQuery: pin.label, originPin: pin, destinationQuery: destination, destinationPin: null,
+  });
+  await page.route("https://**/*", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/v1/**", (route) => route.fulfill({ json: [] }));
+  const previews: unknown[] = [];
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/v1/routes/trace-preview", async (route) => {
+    previews.push(route.request().postDataJSON().waypoints);
+    await pending;
+    await route.fulfill({ json: { coordinates, snapped_to_roads: false, failure_reason: "no_segment", unmatched_waypoint: 0 } });
+  });
+  await page.goto("/");
+  const card = page.getByTestId("itinerary-card");
+  await expect(card).toContainText("Dashed paths are estimates, not road directions.");
+  await expect.poll(() => previews.length).toBe(1);
+  await page.getByTestId("search-routes-btn").click();
+  await expect(card).toContainText(pin.label);
+  release();
+  const hint = page.getByText(/25 m of your starting pin/);
+  await expect(hint).toBeVisible();
+  await page.getByTestId("search-routes-btn").click();
+  await expect(hint).toBeVisible();
+  expect(previews).toEqual([coordinates]);
+  await page.locator("#route-origin").fill("Different place");
+  await expect(hint).toHaveCount(0);
+});
+
 test("distinguishes landmarks, keeps the chosen coordinates through swap and opens the same fare form", async ({ page }) => {
   await page.route("**/api/v1/**", (route) => route.fulfill({ json: [] }));
   await page.route("https://**/*", (route) => route.fulfill({ json: [] }));

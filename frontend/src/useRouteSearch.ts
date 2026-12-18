@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fareEndpoints, resolveSearchPins } from "./api/route_endpoints";
-import { snapWaypointsToStreets, type LonLatPair } from "./api/road_snapper";
+import { MAX_OFFSET_METERS, snapWaypointsToStreets, type LonLatPair, type RoadPreview } from "./api/road_snapper";
 import { MAX_PIN_WALK_METERS } from "./domain/offline_graph";
 import { findOfflineItineraries, haversineDistanceMeters, type CustomEndpointPin } from "./domain/offline_router";
 import type { NigeriaStateMeta } from "./packs/nigeria_states";
 import { loadLastRoute, saveLastRoute, type RouteSelection } from "./storage/route_selection";
 import type { CompiledCityPack, ItineraryResult, StopZoneItem } from "./types";
 import type { RoutingWorkerRequest, RoutingWorkerResponse } from "./workers/routing.worker";
+
+const PIN_PREVIEW_DELAY_MS = 120;
 
 type SearchStatus = "editing" | "searching" | "complete";
 interface SearchIntent {
@@ -18,6 +20,7 @@ interface CompletedSearch {
   readonly intent: SearchIntent;
   readonly itinerary: ItineraryResult | null;
   readonly packs: readonly CompiledCityPack[];
+  readonly roadHint?: string;
 }
 
 export function useRouteSearch(
@@ -73,7 +76,7 @@ export function useRouteSearch(
 
   return {
     route, itinerary, searchStatus, targets, search, swap, changeOrigin, changeDestination, applyQuickRoute,
-    searchHint: intent.hint,
+    searchHint: intent.hint ?? completed?.roadHint,
     isCurrent: () => latest.current === intent,
     replaceRoute: (next: RouteSelection) => change(next, "routing"),
   };
@@ -97,13 +100,28 @@ function useItinerary(
   useEffect(() => {
     if (intent.phase !== "routing") return;
     const controller = new AbortController();
-    const publish = (itinerary: ItineraryResult | null): void => {
-      if (!controller.signal.aborted) setCompleted({ intent, packs, itinerary });
-    };
-    const dispatch = createDispatcher(worker.current, intent.route, packs, controller.signal, publish);
+    const { signal } = controller;
+    // The worker and the network may finish in either order, including on a cache hit.
+    let itinerary: ItineraryResult | null | undefined;
+    let roadHint: string | undefined;
+    function publish(): void {
+      if (!signal.aborted && itinerary !== undefined) setCompleted({ intent, packs, itinerary, roadHint });
+    }
+    const dispatch = createDispatcher(worker.current, intent.route, packs, signal, (result) => {
+      itinerary = result;
+      publish();
+    });
     dispatch();
-    void refinePinnedRoute(intent.route, stops, controller.signal, dispatch);
-    return () => controller.abort();
+    const pins = !intent.hint && pinnedWaypoints(intent.route, stops);
+    if (!pins) return () => controller.abort();
+    const timer = window.setTimeout(async () => {
+      const preview = await snapWaypointsToStreets(pins, signal);
+      if (signal.aborted) return;
+      if (preview.didSnap) return dispatch(preview.coordinates);
+      roadHint = roadPreviewHint(preview);
+      if (roadHint) publish();
+    }, PIN_PREVIEW_DELAY_MS);
+    return () => { window.clearTimeout(timer); controller.abort(); };
   }, [intent, packs, stops]);
 
   // Never render the previous card, even during the render before effect cleanup.
@@ -140,16 +158,21 @@ function createDispatcher(
   };
 }
 
-async function refinePinnedRoute(
-  route: RouteSelection, stops: readonly StopZoneItem[], signal: AbortSignal,
-  dispatch: (coordinates: readonly LonLatPair[]) => void,
-): Promise<void> {
+function pinnedWaypoints(route: RouteSelection, stops: readonly StopZoneItem[]): readonly LonLatPair[] | undefined {
   if (!navigator.onLine || ![route.originPin, route.destinationPin].some((pin) => pin && !pin.stopSlug)) return;
   const { origin, destination } = fareEndpoints(route, stops, null);
   if (!origin.coordinates || !destination.coordinates) return;
   const [startLon, startLat] = origin.coordinates;
   const [endLon, endLat] = destination.coordinates;
   if (haversineDistanceMeters(startLat, startLon, endLat, endLon) <= MAX_PIN_WALK_METERS) return;
-  const snapped = await snapWaypointsToStreets([origin.coordinates, destination.coordinates], signal);
-  if (!signal.aborted && snapped.didSnap) dispatch(snapped.coordinates);
+  return [origin.coordinates, destination.coordinates];
+}
+
+function roadPreviewHint(preview: RoadPreview): string | undefined {
+  if (preview.failureReason === "no_route") {
+    return "No driving route was found between these pins. Check both entrances on Street Map.";
+  }
+  if (preview.failureReason !== "no_segment") return;
+  const pin = ["your starting pin", "your destination pin"][preview.unmatchedWaypoint ?? -1] ?? "one of your pins";
+  return `No drivable road was found within ${MAX_OFFSET_METERS} m of ${pin}. Choose a nearby road or entrance on Street Map.`;
 }
