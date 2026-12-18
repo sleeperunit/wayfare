@@ -12,7 +12,6 @@ import {
   submitSurveyAnswerOrQueue,
   submitTracedRouteEdit,
   submitTripOrQueueOffline,
-  syncCityPacksFromServer,
   type SurveyAnswerInput,
   type TripSubmitInput,
 } from "./api/client";
@@ -43,8 +42,9 @@ import {
   resolveStopMatches,
   stitchRoadCoordinatesBetweenStops,
 } from "./domain/offline_router";
-import { BUNDLED_CITY_PACKS } from "./packs/bundled_packs";
-import { loadCachedPacks, loadUserPreferences, saveCachedPacks } from "./storage/offline_store";
+import { applyFareSummary, isCommunityCustomStop } from "./domain/pack_merge";
+import { useCityPacks } from "./useCityPacks";
+import { loadCachedPacks, loadUserPreferences } from "./storage/offline_store";
 import type {
   CompiledCityPack,
   CorridorItem,
@@ -127,8 +127,6 @@ export function App() {
     moved: boolean;
     isMobileSheet: boolean;
   } | null>(null);
-  const [allPacks, setAllPacks] = useState<readonly CompiledCityPack[]>(BUNDLED_CITY_PACKS);
-
   const [isOnline, setIsOnline] = useState<boolean>(() => navigator.onLine);
   const [currentDeviceId, setCurrentDeviceId] = useState<string | null>(null);
   const [liveQuestion, setLiveQuestion] = useState<LiveQuestionState | null>(() =>
@@ -154,6 +152,7 @@ export function App() {
     preferences, handleUpdatePreferences, handleTogglePush, isPushBusy,
     initializePreferences, isInitialized,
   } = usePreferences(bridge, isOnline, pushToast);
+  const { allPacks, initializePacks, updatePacks, refreshPacks } = useCityPacks(pushToast);
   const outbox = useOfflineOutbox(isInitialized, isOnline, pushToast);
   const { firstPendingPrompt, activeSurvey, setActiveSurvey, dismissPrompt } = useFarePrompts(
     isInitialized && !preferences.isSurveysPaused,
@@ -278,11 +277,8 @@ export function App() {
       }
       initializePreferences(storedPrefs);
 
-      const initialPacks = upgradeCachedPacksIfOutdated(cachedPacks, BUNDLED_CITY_PACKS);
-      if (cachedPacks.length === 0 || initialPacks !== cachedPacks) {
-        await saveCachedPacks(initialPacks);
-      }
-      setAllPacks(initialPacks);
+      await initializePacks(cachedPacks);
+      if (isCancelled) return;
 
       if (navigator.onLine) {
         try {
@@ -294,17 +290,8 @@ export function App() {
           // Keep offline identity active
         }
 
-        try {
-          const refreshed = await syncCityPacksFromServer(initialPacks);
-          if (!isCancelled && refreshed.length > 0) {
-            const mergedPacks = preserveLocalCommunityCorridors(refreshed, initialPacks);
-            await saveCachedPacks(mergedPacks);
-            setAllPacks(mergedPacks);
-          }
-        } catch {
-          // Keep cached/bundled packs active
-        }
-
+        await refreshPacks().catch(() => false);
+        if (isCancelled) return;
         handleQuestionLink();
         await restoreSavedLiveQuestion();
         await announceUnseenAreaUpdates(storedPrefs.commuteZoneSlugs);
@@ -333,6 +320,8 @@ export function App() {
   }, [
     announceUnseenAreaUpdates,
     initializePreferences,
+    initializePacks,
+    refreshPacks,
     maybeCelebrateQuestionAnswer,
   ]);
 
@@ -607,23 +596,10 @@ export function App() {
       }
     }
 
-    let nextPacks = applyLocalTripToPacks(allPacks, enrichedPayload, {
-      origin: resolvedOrig,
-      destination: resolvedDest,
-      snappedCoords,
-    });
-    if (!submission.queuedOffline && navigator.onLine) {
-      try {
-        const synced = await syncCityPacksFromServer(nextPacks);
-        if (synced.length > 0) {
-          nextPacks = preserveLocalCommunityCorridors(synced, nextPacks);
-        }
-      } catch {
-        // Keep locally updated packs
-      }
-    }
-    await saveCachedPacks(nextPacks);
-    setAllPacks(nextPacks);
+    await updatePacks((current) => applyLocalTripToPacks(current, enrichedPayload, {
+      origin: resolvedOrig, destination: resolvedDest, snappedCoords,
+    }));
+    if (!submission.queuedOffline && navigator.onLine) void refreshPacks().catch(() => false);
     if (search.isCurrent()) {
       search.applyQuickRoute(payload.origin_label, payload.destination_label);
       setDockState((current) => (current === "minimized" ? "default" : current));
@@ -729,7 +705,7 @@ export function App() {
           }
         : rawDestStop;
 
-    const updatedPacks = upsertCommunityTracedCorridor(allPacks, {
+    await updatePacks((current) => upsertCommunityTracedCorridor(current, {
       origStop,
       destStop,
       targetSlug,
@@ -738,10 +714,7 @@ export function App() {
       vehicleModes: payload.vehicleModes,
       fareMin: payload.fareMin,
       fareMax: payload.fareMax,
-    });
-
-    await saveCachedPacks(updatedPacks);
-    setAllPacks(updatedPacks);
+    }));
 
     if (search.isCurrent() && (originPin || destinationPin)) {
       search.replaceRoute({
@@ -801,54 +774,10 @@ export function App() {
       if (!summary || summary.sample_count <= 0 || summary.median_fare <= 0) {
         return;
       }
-      let workingPacks = allPacks;
-      if (navigator.onLine) {
-        try {
-          const synced = await syncCityPacksFromServer(workingPacks);
-          if (synced.length > 0) {
-            workingPacks = preserveLocalCommunityCorridors(synced, workingPacks);
-          }
-        } catch {
-          // Fall back to local pack update
-        }
-      }
-      const allKnownStops = workingPacks.flatMap((pack) => pack.stops);
-      const origStop = resolveStopMatches(allKnownStops, originLabel, 1)[0];
-      const destStop = resolveStopMatches(allKnownStops, destinationLabel, 1)[0];
-      if (!origStop || !destStop) {
-        if (workingPacks !== allPacks) {
-          await saveCachedPacks(workingPacks);
-          setAllPacks(workingPacks);
-        }
-        return;
-      }
-      let touched = false;
-      const updated = workingPacks.map((pack) => ({
-        ...pack,
-        corridors: pack.corridors.map((corr) => {
-          if (corr.origin_slug === origStop.slug && corr.destination_slug === destStop.slug) {
-            touched = true;
-            return {
-              ...corr,
-              off_peak_fare_min: summary.p25_fare,
-              off_peak_fare_max: summary.median_fare,
-              peak_fare_min: summary.median_fare,
-              peak_fare_max: Math.max(summary.median_fare, summary.p75_fare),
-              verification_status:
-                corr.verification_status === "community_traced"
-                  ? "community_traced"
-                  : "crowdsourced",
-            };
-          }
-          return corr;
-        }),
-      }));
-      if (touched || workingPacks !== allPacks) {
-        await saveCachedPacks(updated);
-        setAllPacks(updated);
-      }
+      if (navigator.onLine) await refreshPacks().catch(() => false);
+      await updatePacks((current) => applyFareSummary(current, originLabel, destinationLabel, summary));
     },
-    [allPacks],
+    [refreshPacks, updatePacks],
   );
 
   const handleRefreshQuestion = async (): Promise<void> => {
@@ -910,13 +839,8 @@ export function App() {
 
   const handleSyncPacks = async (): Promise<void> => {
     try {
-      const refreshed = await syncCityPacksFromServer(allPacks);
-      if (refreshed.length > 0) {
-        const mergedPacks = preserveLocalCommunityCorridors(refreshed, allPacks);
-        await saveCachedPacks(mergedPacks);
-        setAllPacks(mergedPacks);
-        pushToast("Offline routes and fares updated.");
-      }
+      const didRefresh = await refreshPacks();
+      pushToast(didRefresh ? "Offline routes and fares updated." : "Keeping your current saved routes.");
     } catch {
       pushToast("Offline — using routes saved on your device.");
     }
@@ -1341,10 +1265,6 @@ export function App() {
   );
 }
 
-function isCommunityCustomStop(stop: StopZoneItem): boolean {
-  return stop.slug.startsWith("user-stop-") || stop.slug.startsWith("local-stop-");
-}
-
 function findNearbyOrExactStop(
   stops: readonly StopZoneItem[],
   slug: string,
@@ -1393,53 +1313,6 @@ function synthesizeCustomStopItem(
     longitude: coords[0],
     pack_id: preferredPackId || "ng-nationwide",
   };
-}
-
-function upgradeCachedPacksIfOutdated(
-  cachedPacks: readonly CompiledCityPack[],
-  bundledPacks: readonly CompiledCityPack[],
-): readonly CompiledCityPack[] {
-  if (cachedPacks.length === 0) {
-    return [...bundledPacks];
-  }
-  const cachedById = new Map(cachedPacks.map((pack) => [pack.pack_id, pack]));
-  let didUpgrade = false;
-  const merged = bundledPacks.map((bundled) => {
-    const cached = cachedById.get(bundled.pack_id);
-    if (!cached) {
-      didUpgrade = true;
-      return bundled;
-    }
-    if (cached.version !== bundled.version) {
-      didUpgrade = true;
-      const localStops = cached.stops.filter(isCommunityCustomStop);
-      const bundledStopSlugs = new Set(bundled.stops.map((stop) => stop.slug));
-      const localCorridors = cached.corridors.filter(
-        (corr) =>
-          corr.slug.startsWith("local-") ||
-          corr.verification_status === "community_traced" ||
-          (corr.verification_status === "crowdsourced" && corr.peak_fare_max > 0),
-      );
-      const localKeys = new Set(
-        localCorridors.map((corr) => `${corr.origin_slug}->${corr.destination_slug}`),
-      );
-      return {
-        ...bundled,
-        stops: [
-          ...bundled.stops,
-          ...localStops.filter((stop) => !bundledStopSlugs.has(stop.slug)),
-        ],
-        corridors: [
-          ...bundled.corridors.filter(
-            (corr) => !localKeys.has(`${corr.origin_slug}->${corr.destination_slug}`),
-          ),
-          ...localCorridors,
-        ],
-      };
-    }
-    return cached;
-  });
-  return didUpgrade ? merged : cachedPacks;
 }
 
 function isValidDirectedCoords(
@@ -1592,61 +1465,6 @@ function upsertCommunityTracedCorridor(
     return {
       ...pack,
       corridors: [...pack.corridors, newCorridor],
-    };
-  });
-}
-
-function preserveLocalCommunityCorridors(
-  serverPacks: readonly CompiledCityPack[],
-  localPacks: readonly CompiledCityPack[],
-): CompiledCityPack[] {
-  const localById = new Map(localPacks.map((pack) => [pack.pack_id, pack]));
-  return serverPacks.map((serverPack) => {
-    const localPack = localById.get(serverPack.pack_id);
-    if (!localPack) {
-      return serverPack;
-    }
-    const localStops = localPack.stops.filter(isCommunityCustomStop);
-    const serverStopSlugs = new Set(serverPack.stops.map((stop) => stop.slug));
-    const localEdits = localPack.corridors.filter(
-      (corr) =>
-        corr.slug.startsWith("local-") ||
-        corr.verification_status === "community_traced" ||
-        (corr.verification_status === "crowdsourced" && corr.peak_fare_max > 0),
-    );
-    if (localEdits.length === 0 && localStops.length === 0) {
-      return serverPack;
-    }
-    const serverResolvedPairs = new Set(
-      serverPack.corridors
-        .filter(
-          (corr) =>
-            corr.verification_status === "community_traced" ||
-            (corr.verification_status !== "seeded" && corr.peak_fare_max > 0),
-        )
-        .map((corr) => `${corr.origin_slug}->${corr.destination_slug}`),
-    );
-    const missingLocalEdits = localEdits.filter(
-      (corr) => !serverResolvedPairs.has(`${corr.origin_slug}->${corr.destination_slug}`),
-    );
-    if (missingLocalEdits.length === 0 && localStops.length === 0) {
-      return serverPack;
-    }
-    const overridePairs = new Set(
-      missingLocalEdits.map((corr) => `${corr.origin_slug}->${corr.destination_slug}`),
-    );
-    return {
-      ...serverPack,
-      stops: [
-        ...serverPack.stops,
-        ...localStops.filter((stop) => !serverStopSlugs.has(stop.slug)),
-      ],
-      corridors: [
-        ...serverPack.corridors.filter(
-          (corr) => !overridePairs.has(`${corr.origin_slug}->${corr.destination_slug}`),
-        ),
-        ...missingLocalEdits,
-      ],
     };
   });
 }
