@@ -17,7 +17,7 @@ from wayfare.infrastructure.web_push_client import AsyncWebPushClient
 from wayfare.infrastructure.workers import BackgroundWorkerManager
 from wayfare.observability import configure_logging, set_correlation_id
 from wayfare.transport.error_handlers import register_exception_handlers
-from wayfare.transport.routers import devices, health, packs, questions, surveys, trips
+from wayfare.transport.routers import devices, health, packs, places, questions, surveys, trips
 from wayfare.transport.security import TokenBucketRateLimiter
 
 LOGGER = structlog.get_logger(__name__)
@@ -120,6 +120,7 @@ def _include_routers(app: FastAPI) -> None:
     app.include_router(health.router)
     app.include_router(devices.router)
     app.include_router(packs.router)
+    app.include_router(places.router)
     app.include_router(trips.trips_router)
     app.include_router(trips.routes_router)
     app.include_router(questions.router)
