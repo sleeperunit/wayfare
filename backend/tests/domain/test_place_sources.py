@@ -116,6 +116,21 @@ def test_should_skip_unlocatable_features_and_fall_back_to_english_or_address(
     assert (house.name, house.address) == ("23 Hill Road", "")
 
 
+def test_should_keep_streets_without_promoting_unnamed_buildings_or_conflicting_tags(
+    tmp_path: Path,
+) -> None:
+    school, mall, lodging = _osm_records(
+        tmp_path,
+        _feature(_POINT, osm_id=1, name="Treasure Base School", tourism="apartment"),
+        _feature(_POINT, osm_id=2, name="Abia Mall", shop="mall", addr_street="Uwalaka St"),
+        _feature(_POINT, osm_id=3, addr_street="Uwalaka St"),
+        _feature(_POINT, osm_id=4, name="School Road Apartments", tourism="apartment"),
+    )
+    assert (school.name, school.kind) == ("Treasure Base School", "place")
+    assert (mall.name, mall.address) == ("Abia Mall", "Uwalaka St")
+    assert lodging.kind == "apartment"
+
+
 def test_should_report_source_and_line_when_osm_input_is_invalid(tmp_path: Path) -> None:
     valid = _feature(_POINT, osm_id=1, name="Valid")
     for invalid in (

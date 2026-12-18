@@ -87,6 +87,48 @@ def test_should_publish_ordered_ranges_as_a_geojson_sequence(
     assert json.loads(output.read_bytes().removeprefix(b"\x1e")) == feature
 
 
+@pytest.mark.skipif(shutil.which("ogr2ogr") is None, reason="GeoJSONSeq conversion needs GDAL")
+def test_should_resume_only_verified_parts_after_a_range_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    feature = {
+        "type": "Feature",
+        "geometry": {"type": "Point", "coordinates": [7.25, 4.75]},
+        "properties": {"name": "School Gate", "osm_id": "72"},
+    }
+    archive = BytesIO()
+    with ZipFile(archive, "w") as bundle:
+        bundle.writestr("notes.txt", b" " * 256_000)
+        bundle.writestr(
+            "markets.geojson", json.dumps({"type": "FeatureCollection", "features": [feature]})
+        )
+    payload = archive.getvalue()
+    catalog = _catalog(tmp_path, len(payload))
+    output = tmp_path / "schools.geojsonl"
+    arguments = [
+        "--catalog",
+        str(catalog),
+        "--output",
+        str(output),
+        "--cache-dir",
+        str(tmp_path / "cache"),
+    ]
+    unavailable = {256_000}
+    _serve_archive(monkeypatch, payload, 206, {}, unavailable)
+    with pytest.raises(httpx.HTTPStatusError):
+        osm.main(arguments)
+    assert not output.exists()
+    unavailable.clear()
+    unavailable.add(0)
+    osm.main(arguments)
+    assert json.loads(output.read_bytes().removeprefix(b"\x1e")) == feature
+    for checkpoint in (tmp_path / "cache").glob("*/*"):
+        checkpoint.write_bytes(bytes(checkpoint.stat().st_size))
+    with pytest.raises(httpx.HTTPStatusError):
+        osm.main(arguments)
+    assert json.loads(output.read_bytes().removeprefix(b"\x1e")) == feature
+
+
 def _catalog(
     tmp_path: Path,
     size: int,
@@ -109,7 +151,11 @@ def _catalog(
 
 
 def _serve_archive(
-    monkeypatch: pytest.MonkeyPatch, payload: bytes, status: int, overrides: dict[str, str]
+    monkeypatch: pytest.MonkeyPatch,
+    payload: bytes,
+    status: int,
+    overrides: dict[str, str],
+    unavailable: set[int] | None = None,
 ) -> None:
     def respond(request: httpx.Request) -> httpx.Response:
         assert str(request.url) == _URL
@@ -117,6 +163,8 @@ def _serve_archive(
         assert request.headers["Accept-Encoding"] == "identity"
         start, end = map(int, request.headers["Range"].removeprefix("bytes=").split("-"))
         assert 0 <= start <= end < len(payload)
+        if unavailable and start in unavailable:
+            return httpx.Response(503)
         headers = {"Content-Range": f"bytes {start}-{end}/{len(payload)}", "ETag": _VERSION}
         return httpx.Response(status, headers=headers | overrides, content=payload[start : end + 1])
 

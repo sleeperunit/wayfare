@@ -174,11 +174,10 @@ def _osm_place(feature: object) -> SourcePlace | None:
     if geometry.is_empty:
         return None
     point = _representative_point(geometry)
-    kind = next((fields[key] for key in _KINDS if fields.get(key)), "place")
     return SourcePlace(
         id=_osm_id(fields, geometry.geom_type),
         name=name,
-        kind=kind,
+        kind=_osm_kind(fields, name),
         aliases=_aliases(fields, name),
         address=address if name != address else "",
         locality=fields.get("addr_city") or fields.get("adm2_name", ""),
@@ -206,7 +205,22 @@ def _address(fields: dict[str, str]) -> str:
         return fields["addr_full"]
     number = fields.get("addr_housenumber")
     street = fields.get("addr_street")
-    return f"{number} {street}" if number and street else ""
+    if number and street:
+        return f"{number} {street}"
+    # A street is useful context for a named POI, but not an identity for every
+    # unnamed building on that street.
+    if fields.get("name") or fields.get("name_en"):
+        return street or ""
+    return ""
+
+
+def _osm_kind(fields: dict[str, str], name: str) -> str:
+    kind = next((fields[key] for key in _KINDS if fields.get(key)), "place")
+    # Some HOT records tag school names as tourist flats. Avoid asserting either
+    # use without confirmation, while keeping the original searchable name.
+    if kind == "apartment" and normalize_place(name).endswith((" school", " academy", " college")):
+        return "place"
+    return kind
 
 
 def _representative_point(geometry: BaseGeometry) -> Point:

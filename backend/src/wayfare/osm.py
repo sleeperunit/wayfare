@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 import subprocess
@@ -56,6 +57,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--cache-dir", type=Path, help="Keep verified ranges for interrupted transfers"
+    )
     args = parser.parse_args(argv)
     source = Archive.from_catalog(args.catalog)
     if args.output.resolve() == args.catalog.resolve():
@@ -63,21 +67,46 @@ def main(argv: Sequence[str] | None = None) -> None:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output.parent) as directory:
         archive = Path(directory) / "theme.zip"
-        _download(source, archive)
+        _download(source, archive, args.cache_dir)
         _convert(archive, args.output)
     print(f"[CONFIRMED] {source.etag} written to {args.output}")
 
 
-def _download(source: Archive, archive: Path) -> None:
+def _download(source: Archive, archive: Path, cache_dir: Path | None) -> None:
     offsets = range(0, source.size, _CHUNK_SIZE)
+    cache = None
+    if cache_dir is not None:
+        version = f"{source.url}\n{source.etag}\n{source.size}".encode()
+        cache = cache_dir / hashlib.sha256(version).hexdigest()
+        cache.mkdir(parents=True, exist_ok=True)
     with (
         httpx.Client(timeout=httpx.Timeout(12, connect=6)) as client,
         archive.open("xb") as stream,
         ThreadPoolExecutor(max_workers=6) as pool,
     ):
         for batch in batched(offsets, 24, strict=False):
-            for portion in pool.map(lambda start: _fetch(client, source, start), batch):
+            for portion in pool.map(lambda start: _range(client, source, start, cache), batch):
                 stream.write(portion)
+
+
+def _range(client: httpx.Client, source: Archive, start: int, cache: Path | None) -> bytes:
+    if cache is None:
+        return _fetch(client, source, start)
+    length = min(_CHUNK_SIZE, source.size - start)
+    checkpoint = cache / f"{start}-{length}"
+    digest_length = hashlib.sha256().digest_size
+    if checkpoint.is_file() and checkpoint.stat().st_size == digest_length + length:
+        saved = checkpoint.read_bytes()
+        payload = saved[digest_length:]
+        if saved[:digest_length] == hashlib.sha256(payload).digest():
+            return payload
+    payload = _fetch(client, source, start)
+    # Save inside the worker, even when a different range fails earlier in map order.
+    with TemporaryDirectory(dir=cache) as directory:
+        pending = Path(directory) / "range"
+        pending.write_bytes(hashlib.sha256(payload).digest() + payload)
+        pending.replace(checkpoint)
+    return payload
 
 
 def _fetch(client: httpx.Client, source: Archive, start: int) -> bytes:
@@ -109,7 +138,12 @@ def _part(
             raise ValueError("Stale HDX catalog; fetch fresh metadata")
         if response.headers.get("Content-Length") != str(stop - start):
             raise ValueError("Invalid range length")
-        return response.read()
+        if response.headers.get("Content-Encoding", "identity") != "identity":
+            raise ValueError("Unexpected encoding for range")
+        payload = response.read()
+        if len(payload) != stop - start:
+            raise ValueError("Incomplete range")
+        return payload
 
 
 def _convert(archive: Path, output: Path) -> None:
