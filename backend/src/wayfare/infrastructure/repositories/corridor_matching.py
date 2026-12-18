@@ -225,7 +225,6 @@ def _stitch_existing_road_corridors(
         u_slug = corr.origin_stop.slug
         v_slug = corr.destination_stop.slug
         adj.setdefault(u_slug, []).append((v_slug, pts))
-        adj.setdefault(v_slug, []).append((u_slug, list(reversed(pts))))
 
     queue: list[tuple[str, list[CoordinatePair]]] = [(origin_slug, [])]
     visited = {origin_slug}
@@ -236,7 +235,8 @@ def _stitch_existing_road_corridors(
         for next_slug, seg_coords in adj.get(curr_slug, []):
             if next_slug not in visited:
                 visited.add(next_slug)
-                merged = [*acc_coords, *(seg_coords[1:] if acc_coords else seg_coords)]
+                has_shared_vertex = bool(acc_coords) and acc_coords[-1] == seg_coords[0]
+                merged = [*acc_coords, *(seg_coords[1:] if has_shared_vertex else seg_coords)]
                 queue.append((next_slug, merged))
     return []
 

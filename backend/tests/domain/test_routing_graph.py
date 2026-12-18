@@ -120,6 +120,17 @@ def test_should_route_nationwide_with_direct_first_and_clean_disambiguation() ->
     assert all(candidate.slug != "choba-uniport" for candidate in abuja_matches)
 
 
+def test_should_not_reference_return_geometry_when_only_a_reverse_estimate_exists() -> None:
+    stops, corridors = _load_all_pack_graph()
+    inbound = next(route for route in corridors if route.slug == "ph-choba-rumuokoro")
+
+    estimated = find_itineraries(stops, [inbound], "rumuokoro", "choba-uniport")
+    declared = find_itineraries(stops, [inbound], "choba-uniport", "rumuokoro")
+
+    assert estimated[0].legs[0].corridor_slug is None
+    assert declared[0].legs[0].corridor_slug == inbound.slug
+
+
 def test_should_prioritize_community_traced_detour_over_shorter_unedited_subsegments() -> None:
     # Arrange: add a community-traced detour for Rumuokoro -> Waterlines that is longer than
     # the unedited trunk sub-segments passing through Rumuokoro and Waterlines.

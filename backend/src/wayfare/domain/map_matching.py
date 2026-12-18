@@ -104,6 +104,8 @@ def _score_candidate(
 ) -> tuple[float, SnappedTrace] | None:
     line = LineString(candidate.coordinates)
     snapped_coords, fractions, offsets = _project_points(trace_points, line)
+    if fractions[-1] < fractions[0]:
+        return None
     in_corridor_count = sum(1 for offset in offsets if offset <= max_distance_meters)
     snapped_ratio = in_corridor_count / len(offsets)
     mean_offset = sum(offsets) / len(offsets)
@@ -133,15 +135,14 @@ def _extract_road_subpath(
     if len(fractions) < 2:
         return list(fallback_coords)
     line_len = corridor_line.length or 1e-9
-    start_dist = max(0.0, min(fractions[0], fractions[-1]) * line_len)
-    end_dist = min(line_len, max(fractions[0], fractions[-1]) * line_len)
+    start_dist = max(0.0, fractions[0] * line_len)
+    end_dist = min(line_len, fractions[-1] * line_len)
     if end_dist - start_dist <= 1e-7:
         return list(fallback_coords)
     sliced = substring(corridor_line, start_dist, end_dist)
     if not isinstance(sliced, LineString) or len(sliced.coords) < 2:
         return list(fallback_coords)
-    pairs = [(round(float(lon), 6), round(float(lat), 6)) for lon, lat in sliced.coords]
-    return list(reversed(pairs)) if fractions[-1] < fractions[0] else pairs
+    return [(round(float(lon), 6), round(float(lat), 6)) for lon, lat in sliced.coords]
 
 
 def _project_points(

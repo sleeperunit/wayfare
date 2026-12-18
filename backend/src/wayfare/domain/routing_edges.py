@@ -260,7 +260,8 @@ def _reverse_transit_edge(
         leg_kind="transit",
         origin_slug=edge.destination_slug,
         destination_slug=edge.origin_slug,
-        corridor_slug=edge.corridor_slug,
+        # A reverse estimate can reuse costs, but not the opposite carriageway's geometry.
+        corridor_slug=None,
         callout_label="",
         vehicle_modes=edge.vehicle_modes,
         fare_min=edge.fare_min,

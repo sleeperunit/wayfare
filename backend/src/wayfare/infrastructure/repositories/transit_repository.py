@@ -268,7 +268,7 @@ async def _resolve_and_bump_corridor(
     )
     if existing_from_device is None:
         matched.confirmation_count += 1
-        if matched.confirmation_count >= 3:
+        if matched.confirmation_count >= 3 and matched.verification_status != "community_traced":
             matched.verification_status = "verified"
     matched.updated_at = datetime.now(UTC)
     return matched

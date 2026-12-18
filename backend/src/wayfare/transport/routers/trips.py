@@ -147,11 +147,8 @@ async def preview_traced_route_geometry(
             simplify_tolerance=TRACE_SIMPLIFY_DEGREES,
         )
         if routed is not None and len(routed.coordinates) >= 2:
-            snapped_coords = list(routed.coordinates)
-            snapped_coords[0] = cleaned_waypoints[0]
-            snapped_coords[-1] = cleaned_waypoints[-1]
             return RouteTracePreviewResponse(
-                coordinates=snapped_coords,
+                coordinates=routed.coordinates,
                 snapped_to_roads=True,
             )
     return RouteTracePreviewResponse(

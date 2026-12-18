@@ -43,6 +43,17 @@ def test_should_snap_noisy_choba_gpx_trace_to_forward_corridor() -> None:
     assert len(snapped.h3_cells_res8) >= 2
 
 
+def test_should_leave_trace_unmatched_when_only_return_geometry_is_available() -> None:
+    recorded_at = datetime(2026, 12, 14, 8, 0, tzinfo=UTC)
+    forward = [TracePoint(5.0, 7.0, recorded_at), TracePoint(5.0, 7.01, recorded_at)]
+    inbound = CorridorGeometry("return", ((7.01, 5.0), (7.005, 5.0001), (7.0, 5.0)))
+
+    snapped = LocalCorridorMatcher().match_trace(forward, [inbound])
+
+    assert snapped.matched_corridor_slug is None
+    assert snapped.snapped_coordinates == ((7.0, 5.0), (7.01, 5.0))
+
+
 def test_should_keep_opposite_direction_corridors_separate_during_dedup() -> None:
     # Arrange
     geometries = _load_ph_corridor_geometries()

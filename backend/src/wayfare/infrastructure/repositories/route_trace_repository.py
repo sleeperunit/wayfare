@@ -126,7 +126,8 @@ async def _resolve_target_corridor(
         fare_amount=0,
         origin_coords=command.origin_coords,
         destination_coords=command.destination_coords,
-        road_routing_enabled=command.road_routing_enabled,
+        # The trace below supplies the geometry, not a separate endpoint-only route.
+        road_routing_enabled=False,
         osrm_base_url=command.osrm_base_url,
     )
 
@@ -155,7 +156,7 @@ async def _resolve_traced_coordinates(
         command.destination_coords, corridor.destination_stop
     )
     _relocate_custom_stop_if_moved(corridor.destination_stop, command.destination_coords)
-    interior = _filter_interior_waypoints(command.waypoints, origin_point, destination_point)
+    interior = [(round(lon, 6), round(lat, 6)) for lon, lat in command.waypoints]
     anchored = [origin_point, *interior, destination_point]
     deduped = _dedupe_adjacent_points(anchored)
     if command.snap_to_roads and command.road_routing_enabled:
@@ -165,10 +166,7 @@ async def _resolve_traced_coordinates(
             simplify_tolerance=TRACE_SIMPLIFY_DEGREES,
         )
         if snapped is not None and len(snapped.coordinates) >= 2:
-            snapped_coords = list(snapped.coordinates)
-            snapped_coords[0] = origin_point
-            snapped_coords[-1] = destination_point
-            return snapped_coords
+            return snapped.coordinates
     return deduped
 
 
@@ -194,29 +192,6 @@ def _relocate_custom_stop_if_moved(
         return
     stop_record.centroid = WKTElement(f"POINT({lon_coord} {lat_coord})", srid=4326)
     stop_record.h3_cell_res8 = h3.latlng_to_cell(lat_coord, lon_coord, 8)
-
-
-def _filter_interior_waypoints(
-    waypoints: list[CoordinatePair],
-    origin_point: CoordinatePair,
-    destination_point: CoordinatePair,
-) -> list[CoordinatePair]:
-    interior_points: list[CoordinatePair] = []
-    for lon_coord, lat_coord in waypoints:
-        rounded_pair = (round(float(lon_coord), 6), round(float(lat_coord), 6))
-        near_origin = (
-            haversine_meters(origin_point[1], origin_point[0], rounded_pair[1], rounded_pair[0])
-            < 25.0
-        )
-        near_destination = (
-            haversine_meters(
-                destination_point[1], destination_point[0], rounded_pair[1], rounded_pair[0]
-            )
-            < 25.0
-        )
-        if not near_origin and not near_destination:
-            interior_points.append(rounded_pair)
-    return interior_points
 
 
 def _update_corridor_geometry(
