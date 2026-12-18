@@ -125,12 +125,11 @@ test.describe("Wayfare simplified spatial PWA flows", () => {
         }),
       });
     });
+    await page.route("**/api/v1/questions/mine", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: "null" }),
+    );
     await page.route("**/api/v1/questions*", async (route) => {
       if (route.request().method() === "GET") {
-        if (route.request().url().includes("/questions/mine")) {
-          await route.fulfill({ status: 200, contentType: "application/json", body: "null" });
-          return;
-        }
         await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
         return;
       }
@@ -425,6 +424,10 @@ test.describe("Wayfare simplified spatial PWA flows", () => {
     });
     await page.route("**/api/v1/**", async (route) => {
       const url = route.request().url();
+      if (url.includes("/devices/presence")) {
+        await route.fulfill({ json: { has_push_subscription: false } });
+        return;
+      }
       if (url.includes("/devices/register")) {
         await route.fulfill({
           status: 201,

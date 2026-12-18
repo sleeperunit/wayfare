@@ -6,17 +6,13 @@ import {
   askLiveFareQuestion,
   ensureRegisteredIdentity,
   fetchMyLatestQuestion,
-
   fetchQuestionStatus,
   fetchRecentAreaRouteUpdates,
-
-
   replyToOpenQuestion,
   submitSurveyAnswerOrQueue,
   submitTracedRouteEdit,
   submitTripOrQueueOffline,
   syncCityPacksFromServer,
-
   type SurveyAnswerInput,
   type TripSubmitInput,
 } from "./api/client";
@@ -42,33 +38,22 @@ import { ToastRegion } from "./components/ToastRegion";
 import { type TracedRouteSavePayload, TransitMap } from "./components/TransitMap";
 import {
   type CustomEndpointPin,
-  type CustomEndpointsInput,
-  findOfflineItineraries,
   haversineDistanceMeters,
   polylineDistanceMeters,
   resolveStopMatches,
   stitchRoadCoordinatesBetweenStops,
 } from "./domain/offline_router";
 import { BUNDLED_CITY_PACKS } from "./packs/bundled_packs";
-import {
-
-  loadCachedPacks,
-  loadUserPreferences,
-  saveCachedPacks,
-
-} from "./storage/offline_store";
+import { loadCachedPacks, loadUserPreferences, saveCachedPacks } from "./storage/offline_store";
 import type {
   CompiledCityPack,
   CorridorItem,
   FareSummaryView,
-  ItineraryResult,
   LiveQuestionState,
-
   StopZoneItem,
   ToastNotice,
-
 } from "./types";
-import type { RoutingWorkerRequest, RoutingWorkerResponse } from "./workers/routing.worker";
+import { useRouteSearch } from "./useRouteSearch";
 
 type DockSizeState = "minimized" | "default" | "expanded";
 
@@ -83,9 +68,6 @@ const SEEN_ROUTE_UPDATES_KEY = "wayfare-seen-route-updates";
 const ACTIVE_QUESTION_ID_KEY = "wayfare-active-question-id";
 const ACTIVE_QUESTION_STATE_KEY = "wayfare-active-question-state";
 const OWN_QUESTION_ID_KEY = "wayfare-own-question-id";
-const LAST_ROUTE_STORAGE_KEY = "wayfare-last-route";
-const DEFAULT_ORIGIN_QUERY = "Rumuokoro Junction";
-const DEFAULT_DESTINATION_QUERY = "Waterlines Junction";
 
 function loadPersistedQuestionState(): LiveQuestionState | null {
   try {
@@ -124,66 +106,8 @@ function savePersistedQuestionState(question: LiveQuestionState | null): void {
   }
 }
 
-interface PersistedRouteState {
-  readonly originQuery: string;
-  readonly destinationQuery: string;
-  readonly originPin: CustomEndpointPin | null;
-  readonly destinationPin: CustomEndpointPin | null;
-}
-
-function loadPersistedRouteState(): PersistedRouteState {
-  try {
-    const raw = window.localStorage.getItem(LAST_ROUTE_STORAGE_KEY);
-    if (!raw) {
-      return {
-        originQuery: DEFAULT_ORIGIN_QUERY,
-        destinationQuery: DEFAULT_DESTINATION_QUERY,
-        originPin: null,
-        destinationPin: null,
-      };
-    }
-    const parsed = JSON.parse(raw) as Partial<PersistedRouteState>;
-    const orig = typeof parsed.originQuery === "string" ? parsed.originQuery.trim() : "";
-    const dest = typeof parsed.destinationQuery === "string" ? parsed.destinationQuery.trim() : "";
-    if (!orig || !dest) {
-      return {
-        originQuery: DEFAULT_ORIGIN_QUERY,
-        destinationQuery: DEFAULT_DESTINATION_QUERY,
-        originPin: null,
-        destinationPin: null,
-      };
-    }
-    return {
-      originQuery: orig,
-      destinationQuery: dest,
-      originPin: parsed.originPin ?? null,
-      destinationPin: parsed.destinationPin ?? null,
-    };
-  } catch {
-    return {
-      originQuery: DEFAULT_ORIGIN_QUERY,
-      destinationQuery: DEFAULT_DESTINATION_QUERY,
-      originPin: null,
-      destinationPin: null,
-    };
-  }
-}
-
-function savePersistedRouteState(state: PersistedRouteState): void {
-  try {
-    if (!state.originQuery.trim() || !state.destinationQuery.trim()) {
-      return;
-    }
-    window.localStorage.setItem(LAST_ROUTE_STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
 export function App() {
   const bridge = useMemo(() => new WebDeviceBridge(), []);
-  const workerRef = useRef<Worker | null>(null);
-  const latestRoutingRequestIdRef = useRef<string>("");
   const celebratedAnswersRef = useRef<Map<string, number>>(new Map());
 
   // Default to warm Cream light theme ("light") unless user saved "dark"
@@ -203,19 +127,10 @@ export function App() {
     moved: boolean;
     isMobileSheet: boolean;
   } | null>(null);
-  const initialRoute = useMemo(() => loadPersistedRouteState(), []);
   const [allPacks, setAllPacks] = useState<readonly CompiledCityPack[]>(BUNDLED_CITY_PACKS);
 
   const [isOnline, setIsOnline] = useState<boolean>(() => navigator.onLine);
   const [currentDeviceId, setCurrentDeviceId] = useState<string | null>(null);
-  const [originQuery, setOriginQuery] = useState(initialRoute.originQuery);
-  const [destinationQuery, setDestinationQuery] = useState(initialRoute.destinationQuery);
-  const [originPin, setOriginPin] = useState<CustomEndpointPin | null>(initialRoute.originPin);
-  const [destinationPin, setDestinationPin] = useState<CustomEndpointPin | null>(
-    initialRoute.destinationPin,
-  );
-  const [itineraries, setItineraries] = useState<ItineraryResult[]>([]);
-  const [selectedItineraryIndex, setSelectedItineraryIndex] = useState(0);
   const [liveQuestion, setLiveQuestion] = useState<LiveQuestionState | null>(() =>
     loadPersistedQuestionState(),
   );
@@ -285,64 +200,9 @@ export function App() {
   const activeCurrencySymbol = allPacks[0]?.currency_symbol ?? "₦";
   const activeCurrencyCode = allPacks[0]?.currency_code ?? "NGN";
 
-  const runRouteSearch = useCallback(
-    (
-      originText: string,
-      destinationText: string,
-      targetPacks: readonly CompiledCityPack[],
-      customEndpoints?: CustomEndpointsInput,
-    ) => {
-      if (!originText.trim() || !destinationText.trim()) {
-        latestRoutingRequestIdRef.current = crypto.randomUUID();
-        setItineraries([]);
-        return;
-      }
-      const requestId = crypto.randomUUID();
-      latestRoutingRequestIdRef.current = requestId;
-      const worker = workerRef.current;
-      if (worker) {
-        const request: RoutingWorkerRequest = {
-          requestId,
-          packs: targetPacks,
-          originQuery: originText,
-          destinationQuery: destinationText,
-          customEndpoints,
-        };
-        worker.postMessage(request);
-        return;
-      }
-      setItineraries(
-        findOfflineItineraries(targetPacks, originText, destinationText, customEndpoints),
-      );
-      setSelectedItineraryIndex(0);
-    },
-    [],
-  );
-
-  useEffect(() => {
-    try {
-      const routingWorker = new Worker(new URL("./workers/routing.worker.ts", import.meta.url), {
-        type: "module",
-      });
-      routingWorker.addEventListener("message", (event: MessageEvent<RoutingWorkerResponse>) => {
-        if (
-          latestRoutingRequestIdRef.current &&
-          event.data.requestId !== latestRoutingRequestIdRef.current
-        ) {
-          return;
-        }
-        setItineraries(event.data.itineraries);
-        setSelectedItineraryIndex(0);
-      });
-      workerRef.current = routingWorker;
-      return () => {
-        routingWorker.terminate();
-        workerRef.current = null;
-      };
-    } catch {
-      return undefined;
-    }
-  }, []);
+  const search = useRouteSearch(allPacks, visibleStops);
+  const { originQuery, destinationQuery, originPin, destinationPin } = search.route;
+  const activeItinerary = search.itinerary;
 
   const announceUnseenAreaUpdates = useCallback(
     async (zoneSlugs: readonly string[]) => {
@@ -381,50 +241,6 @@ export function App() {
     [pushToast],
   );
 
-  const snapDirectCustomRouteIfNeeded = useCallback(
-    async (
-      originText: string,
-      destinationText: string,
-      packsToUse: readonly CompiledCityPack[],
-      activeOriginPin: CustomEndpointPin | null,
-      activeDestPin: CustomEndpointPin | null,
-    ): Promise<readonly (readonly [number, number])[] | undefined> => {
-      if (!navigator.onLine || (!activeOriginPin && !activeDestPin)) {
-        return undefined;
-      }
-      const stopsInPacks = packsToUse.flatMap((pack) => pack.stops);
-      const exactOrig = stopsInPacks.find(
-        (stop) => stop.name.trim().toLowerCase() === originText.trim().toLowerCase(),
-      );
-      const exactDest = stopsInPacks.find(
-        (stop) => stop.name.trim().toLowerCase() === destinationText.trim().toLowerCase(),
-      );
-      if (exactOrig && exactDest) {
-        return undefined;
-      }
-      const origStop = exactOrig ?? resolveStopMatches(stopsInPacks, originText, 1)[0];
-      const destStop = exactDest ?? resolveStopMatches(stopsInPacks, destinationText, 1)[0];
-      const startLon = activeOriginPin?.longitude ?? origStop?.longitude;
-      const startLat = activeOriginPin?.latitude ?? origStop?.latitude;
-      const endLon = activeDestPin?.longitude ?? destStop?.longitude;
-      const endLat = activeDestPin?.latitude ?? destStop?.latitude;
-      if (
-        startLon === undefined ||
-        startLat === undefined ||
-        endLon === undefined ||
-        endLat === undefined
-      ) {
-        return undefined;
-      }
-      const snapped = await snapWaypointsToStreets([
-        [startLon, startLat],
-        [endLon, endLat],
-      ]);
-      return snapped.didSnap && snapped.coordinates.length >= 2 ? snapped.coordinates : undefined;
-    },
-    [],
-  );
-
   useEffect(() => {
     let isCancelled = false;
     const restoreSavedLiveQuestion = async (): Promise<void> => {
@@ -454,7 +270,6 @@ export function App() {
       const [storedPrefs, cachedPacks, localIdentity] = await Promise.all([
         loadUserPreferences(),
         loadCachedPacks(),
-
         getOrCreateAnonymousIdentity().catch(() => null),
       ]);
       if (isCancelled) return;
@@ -468,11 +283,6 @@ export function App() {
         await saveCachedPacks(initialPacks);
       }
       setAllPacks(initialPacks);
-      const savedRoute = loadPersistedRouteState();
-      runRouteSearch(savedRoute.originQuery, savedRoute.destinationQuery, initialPacks, {
-        originPin: savedRoute.originPin,
-        destinationPin: savedRoute.destinationPin,
-      });
 
       if (navigator.onLine) {
         try {
@@ -480,41 +290,19 @@ export function App() {
           if (!isCancelled && registeredIdentity.deviceId) {
             setCurrentDeviceId(registeredIdentity.deviceId);
           }
-
         } catch {
           // Keep offline identity active
         }
 
-        let activePacks: readonly CompiledCityPack[] = initialPacks;
         try {
           const refreshed = await syncCityPacksFromServer(initialPacks);
           if (!isCancelled && refreshed.length > 0) {
             const mergedPacks = preserveLocalCommunityCorridors(refreshed, initialPacks);
             await saveCachedPacks(mergedPacks);
             setAllPacks(mergedPacks);
-            activePacks = mergedPacks;
           }
         } catch {
           // Keep cached/bundled packs active
-        }
-
-        try {
-          const directRoadCoordinates = await snapDirectCustomRouteIfNeeded(
-            savedRoute.originQuery,
-            savedRoute.destinationQuery,
-            activePacks,
-            savedRoute.originPin,
-            savedRoute.destinationPin,
-          );
-          if (!isCancelled) {
-            runRouteSearch(savedRoute.originQuery, savedRoute.destinationQuery, activePacks, {
-              originPin: savedRoute.originPin,
-              destinationPin: savedRoute.destinationPin,
-              directRoadCoordinates,
-            });
-          }
-        } catch {
-          // Keep local offline route search results
         }
 
         handleQuestionLink();
@@ -546,9 +334,6 @@ export function App() {
     announceUnseenAreaUpdates,
     initializePreferences,
     maybeCelebrateQuestionAnswer,
-    pushToast,
-    runRouteSearch,
-    snapDirectCustomRouteIfNeeded,
   ]);
 
   useEffect(() => {
@@ -566,147 +351,6 @@ export function App() {
       window.removeEventListener("offline", handleOffline);
     };
   }, [pushToast]);
-
-  const handleOriginChange = useCallback(
-    (nextOrigin: string, customPin?: CustomEndpointPin | null) => {
-      setOriginQuery(nextOrigin);
-      if (customPin !== undefined) {
-        setOriginPin(customPin);
-        if (customPin) {
-          savePersistedRouteState({
-            originQuery: nextOrigin,
-            destinationQuery,
-            originPin: customPin,
-            destinationPin,
-          });
-          void snapDirectCustomRouteIfNeeded(
-            nextOrigin,
-            destinationQuery,
-            allPacks,
-            customPin,
-            destinationPin,
-          ).then((directRoadCoordinates) => {
-            runRouteSearch(nextOrigin, destinationQuery, allPacks, {
-              originPin: customPin,
-              destinationPin,
-              directRoadCoordinates,
-            });
-          });
-        }
-      }
-    },
-    [allPacks, destinationPin, destinationQuery, runRouteSearch, snapDirectCustomRouteIfNeeded],
-  );
-
-  const handleDestinationChange = useCallback(
-    (nextDest: string, customPin?: CustomEndpointPin | null) => {
-      setDestinationQuery(nextDest);
-      if (customPin !== undefined) {
-        setDestinationPin(customPin);
-        if (customPin) {
-          savePersistedRouteState({
-            originQuery,
-            destinationQuery: nextDest,
-            originPin,
-            destinationPin: customPin,
-          });
-          void snapDirectCustomRouteIfNeeded(
-            originQuery,
-            nextDest,
-            allPacks,
-            originPin,
-            customPin,
-          ).then((directRoadCoordinates) => {
-            runRouteSearch(originQuery, nextDest, allPacks, {
-              originPin,
-              destinationPin: customPin,
-              directRoadCoordinates,
-            });
-          });
-        }
-      }
-    },
-    [allPacks, originPin, originQuery, runRouteSearch, snapDirectCustomRouteIfNeeded],
-  );
-
-  const handleApplyQuickRoute = useCallback(
-    (nextOrigin: string, nextDestination: string) => {
-      setOriginQuery(nextOrigin);
-      setDestinationQuery(nextDestination);
-      setOriginPin(null);
-      setDestinationPin(null);
-      savePersistedRouteState({
-        originQuery: nextOrigin,
-        destinationQuery: nextDestination,
-        originPin: null,
-        destinationPin: null,
-      });
-      runRouteSearch(nextOrigin, nextDestination, allPacks);
-    },
-    [allPacks, runRouteSearch],
-  );
-
-  const handleSearchWithLiveFallback = useCallback(async (): Promise<void> => {
-    let nextOriginPin = originPin;
-    let nextDestPin = destinationPin;
-    if (navigator.onLine) {
-      const hasOriginStop = resolveStopMatches(visibleStops, originQuery, 1).length > 0;
-      const hasDestStop = resolveStopMatches(visibleStops, destinationQuery, 1).length > 0;
-      const [origPlaces, destPlaces] = await Promise.all([
-        !hasOriginStop && !nextOriginPin && originQuery.trim().length >= 3
-          ? searchNearbyMapPlaces(originQuery, visibleStops)
-          : Promise.resolve([]),
-        !hasDestStop && !nextDestPin && destinationQuery.trim().length >= 3
-          ? searchNearbyMapPlaces(destinationQuery, visibleStops)
-          : Promise.resolve([]),
-      ]);
-      if (origPlaces[0]) {
-        nextOriginPin = {
-          label: originQuery.trim(),
-          latitude: origPlaces[0].latitude,
-          longitude: origPlaces[0].longitude,
-          nearestStopSlug: origPlaces[0].nearestStop.slug,
-        };
-        setOriginPin(nextOriginPin);
-      }
-      if (destPlaces[0]) {
-        nextDestPin = {
-          label: destinationQuery.trim(),
-          latitude: destPlaces[0].latitude,
-          longitude: destPlaces[0].longitude,
-          nearestStopSlug: destPlaces[0].nearestStop.slug,
-        };
-        setDestinationPin(nextDestPin);
-      }
-    }
-    savePersistedRouteState({
-      originQuery,
-      destinationQuery,
-      originPin: nextOriginPin,
-      destinationPin: nextDestPin,
-    });
-    const directRoadCoordinates = await snapDirectCustomRouteIfNeeded(
-      originQuery,
-      destinationQuery,
-      allPacks,
-      nextOriginPin,
-      nextDestPin,
-    );
-    runRouteSearch(originQuery, destinationQuery, allPacks, {
-      originPin: nextOriginPin,
-      destinationPin: nextDestPin,
-      directRoadCoordinates,
-    });
-  }, [
-    allPacks,
-    destinationPin,
-    destinationQuery,
-    originPin,
-    originQuery,
-    runRouteSearch,
-    snapDirectCustomRouteIfNeeded,
-    visibleStops,
-  ]);
 
   const applyLocalTripToPacks = useCallback(
     (
@@ -980,18 +624,10 @@ export function App() {
     }
     await saveCachedPacks(nextPacks);
     setAllPacks(nextPacks);
-    setOriginQuery(payload.origin_label);
-    setDestinationQuery(payload.destination_label);
-    setOriginPin(null);
-    setDestinationPin(null);
-    savePersistedRouteState({
-      originQuery: payload.origin_label,
-      destinationQuery: payload.destination_label,
-      originPin: null,
-      destinationPin: null,
-    });
-    setDockState((curr) => (curr === "minimized" ? "default" : curr));
-    runRouteSearch(payload.origin_label, payload.destination_label, nextPacks);
+    if (search.isCurrent()) {
+      search.applyQuickRoute(payload.origin_label, payload.destination_label);
+      setDockState((current) => (current === "minimized" ? "default" : current));
+    }
 
     pushToast(
       submission.queuedOffline
@@ -1107,43 +743,13 @@ export function App() {
     await saveCachedPacks(updatedPacks);
     setAllPacks(updatedPacks);
 
-    const shouldPromoteCustomOrigin =
-      Boolean(originPin) &&
-      originPin!.label.trim().toLowerCase() === origStop.name.trim().toLowerCase();
-    const shouldPromoteCustomDest =
-      Boolean(destinationPin) &&
-      destinationPin!.label.trim().toLowerCase() === destStop.name.trim().toLowerCase();
-    const nextOriginPin = shouldPromoteCustomOrigin ? null : originPin;
-    const nextDestPin = shouldPromoteCustomDest ? null : destinationPin;
-    if (shouldPromoteCustomOrigin) {
-      setOriginPin(null);
+    if (search.isCurrent() && (originPin || destinationPin)) {
+      search.replaceRoute({
+        originQuery, destinationQuery,
+        originPin: originPin?.label === origStop.name ? null : originPin,
+        destinationPin: destinationPin?.label === destStop.name ? null : destinationPin,
+      });
     }
-    if (shouldPromoteCustomDest) {
-      setDestinationPin(null);
-    }
-    savePersistedRouteState({
-      originQuery,
-      destinationQuery,
-      originPin: nextOriginPin,
-      destinationPin: nextDestPin,
-    });
-
-    // Compute updated itineraries synchronously so the edited route renders on the very next frame
-    latestRoutingRequestIdRef.current = crypto.randomUUID();
-    const nextItineraries = findOfflineItineraries(updatedPacks, originQuery, destinationQuery, {
-      originPin: nextOriginPin,
-      destinationPin: nextDestPin,
-    });
-    setItineraries(nextItineraries);
-    const matchingIdx = nextItineraries.findIndex((option) =>
-      option.legs.some(
-        (leg) =>
-          leg.legKind === "transit" &&
-          leg.originSlug === origStop.slug &&
-          leg.destinationSlug === destStop.slug,
-      ),
-    );
-    setSelectedItineraryIndex(matchingIdx >= 0 ? matchingIdx : 0);
 
     pushToast(
       pingedCount > 0
@@ -1155,65 +761,11 @@ export function App() {
   };
 
   const handleAskCommutersNearby = async (): Promise<void> => {
+    const question = search.targets?.question;
+    if (!question || !search.isCurrent() || isAskingLive || !isOnline) return;
     setIsAskingLive(true);
     try {
-      const originMatch = resolveStopMatches(visibleStops, originQuery, 1)[0];
-      const destMatch = resolveStopMatches(visibleStops, destinationQuery, 1)[0];
-      let effectiveOriginPin = originPin;
-      let effectiveDestPin = destinationPin;
-      if (navigator.onLine) {
-        const [origPlaces, destPlaces] = await Promise.all([
-          !originMatch && !effectiveOriginPin && originQuery.trim().length >= 3
-            ? searchNearbyMapPlaces(originQuery, visibleStops)
-            : Promise.resolve([]),
-          !destMatch && !effectiveDestPin && destinationQuery.trim().length >= 3
-            ? searchNearbyMapPlaces(destinationQuery, visibleStops)
-            : Promise.resolve([]),
-        ]);
-        if (origPlaces[0]) {
-          effectiveOriginPin = {
-            label: originQuery.trim(),
-            latitude: origPlaces[0].latitude,
-            longitude: origPlaces[0].longitude,
-            nearestStopSlug: origPlaces[0].nearestStop.slug,
-          };
-          setOriginPin(effectiveOriginPin);
-        }
-        if (destPlaces[0]) {
-          effectiveDestPin = {
-            label: destinationQuery.trim(),
-            latitude: destPlaces[0].latitude,
-            longitude: destPlaces[0].longitude,
-            nearestStopSlug: destPlaces[0].nearestStop.slug,
-          };
-          setDestinationPin(effectiveDestPin);
-        }
-      }
-      const originLat = effectiveOriginPin?.latitude ?? originMatch?.latitude ?? 4.86705;
-      const originLon = effectiveOriginPin?.longitude ?? originMatch?.longitude ?? 6.9985;
-      const destLat = effectiveDestPin?.latitude ?? destMatch?.latitude ?? 4.815535;
-      const destLon = effectiveDestPin?.longitude ?? destMatch?.longitude ?? 7.009962;
-      const packId =
-        effectiveOriginPin || effectiveDestPin
-          ? "ng-nationwide"
-          : (originMatch?.pack_id ?? allPacks[0]?.pack_id ?? "ng-nationwide");
-      const created = await askLiveFareQuestion({
-        pack_id: packId,
-        origin_label: effectiveOriginPin
-          ? originQuery.trim()
-          : (originMatch?.name ?? originQuery.trim()),
-        destination_label: effectiveDestPin
-          ? destinationQuery.trim()
-          : (destMatch?.name ?? destinationQuery.trim()),
-        origin_latitude: originLat,
-        origin_longitude: originLon,
-        destination_latitude: destLat,
-        destination_longitude: destLon,
-        target_zone_slugs: [
-          effectiveOriginPin?.nearestStopSlug ?? originMatch?.slug,
-          effectiveDestPin?.nearestStopSlug ?? destMatch?.slug,
-        ].filter((entry): entry is string => Boolean(entry)),
-      });
+      const created = await askLiveFareQuestion(question);
       setLiveQuestion(created);
       savePersistedQuestionState(created);
       try {
@@ -1221,16 +773,10 @@ export function App() {
       } catch {
         // Ignore storage error
       }
-      savePersistedRouteState({
-        originQuery,
-        destinationQuery,
-        originPin: effectiveOriginPin,
-        destinationPin: effectiveDestPin,
-      });
       maybeCelebrateQuestionAnswer(created);
       pushToast(
         created.dispatched_count > 0
-          ? `Asked ${created.dispatched_count} people near this route.`
+          ? `Sent this question to ${created.dispatched_count} commuters.`
           : "Fare question posted for commuters on this route.",
       );
     } catch {
@@ -1300,10 +846,9 @@ export function App() {
       if (touched || workingPacks !== allPacks) {
         await saveCachedPacks(updated);
         setAllPacks(updated);
-        runRouteSearch(originQuery, destinationQuery, updated, { originPin, destinationPin });
       }
     },
-    [allPacks, destinationPin, destinationQuery, originPin, originQuery, runRouteSearch],
+    [allPacks],
   );
 
   const handleRefreshQuestion = async (): Promise<void> => {
@@ -1370,7 +915,6 @@ export function App() {
         const mergedPacks = preserveLocalCommunityCorridors(refreshed, allPacks);
         await saveCachedPacks(mergedPacks);
         setAllPacks(mergedPacks);
-        runRouteSearch(originQuery, destinationQuery, mergedPacks, { originPin, destinationPin });
         pushToast("Offline routes and fares updated.");
       }
     } catch {
@@ -1378,35 +922,10 @@ export function App() {
     }
   };
 
-  const openShareFareModal = useCallback(
-    (prefillOrigin?: string, prefillDestination?: string) => {
-      const resolvePinOrStopCoords = (
-        labelText: string | undefined,
-        activePin: CustomEndpointPin | null,
-      ): readonly [number, number] | null => {
-        if (!labelText || !labelText.trim()) {
-          return null;
-        }
-        const cleaned = labelText.trim().toLowerCase();
-        if (activePin && activePin.label.trim().toLowerCase() === cleaned) {
-          return [activePin.longitude, activePin.latitude];
-        }
-        const stop = resolveStopMatches(visibleStops, labelText, 1)[0];
-        if (stop && stop.name.trim().toLowerCase() === cleaned) {
-          return [stop.longitude, stop.latitude];
-        }
-        return null;
-      };
-      setShareOpenRequest({
-        nonce: Date.now(),
-        origin: prefillOrigin,
-        destination: prefillDestination,
-        originCoords: resolvePinOrStopCoords(prefillOrigin, originPin),
-        destinationCoords: resolvePinOrStopCoords(prefillDestination, destinationPin),
-      });
-    },
-    [destinationPin, originPin, visibleStops],
-  );
+  const openShareFareModal = (): void => {
+    if (!search.targets || !search.isCurrent()) return;
+    setShareOpenRequest({ nonce: Date.now(), ...search.targets.prefill });
+  };
 
   const isDockMinimized = dockState === "minimized";
   const isDockDragging = dragSheetHeightPx !== null;
@@ -1525,15 +1044,14 @@ export function App() {
     }
   };
 
-  const activeItinerary = itineraries[selectedItineraryIndex] ?? null;
   const activeSheetHeight =
     dragSheetHeightPx !== null ? `${dragSheetHeightPx}px` : DOCK_HEIGHT_BY_STATE[dockState];
   const hideDockBody =
     isDockMinimized && (dragSheetHeightPx === null || dragSheetHeightPx <= MINIMIZED_SHEET_PX + 24);
 
-  const compactOrigin = shortenEndpointLabel(originQuery);
-  const compactDestination = shortenEndpointLabel(destinationQuery);
-  const compactFareBadge = activeItinerary
+  const compactOrigin = shortenEndpointLabel(search.targets?.origin.label ?? originQuery);
+  const compactDestination = shortenEndpointLabel(search.targets?.destination.label ?? destinationQuery);
+  const compactFareBadge = activeItinerary?.legs.some((leg) => leg.legKind === "transit")
     ? activeItinerary.totalFareMax <= 0
       ? "No fare set"
       : activeItinerary.hasUnpricedLegs
@@ -1639,11 +1157,11 @@ export function App() {
           }}
           onPickOrigin={(stopName) => {
             setDockState((curr) => (curr === "minimized" ? "default" : curr));
-            handleApplyQuickRoute(stopName, destinationQuery);
+            search.changeOrigin(stopName, null, true);
           }}
           onPickDestination={(stopName) => {
             setDockState((curr) => (curr === "minimized" ? "default" : curr));
-            handleApplyQuickRoute(originQuery, stopName);
+            search.changeDestination(stopName, null, true);
           }}
           onLocateNearestStop={(nearest) =>
             pushToast(`Nearest stop: ${nearest.name} (${nearest.zone_name})`)
@@ -1753,16 +1271,15 @@ export function App() {
             stops={visibleStops}
             originQuery={originQuery}
             destinationQuery={destinationQuery}
-            onOriginChange={handleOriginChange}
-            onDestinationChange={handleDestinationChange}
-            onSearch={() => {
-              void handleSearchWithLiveFallback();
-            }}
-            onApplyQuickRoute={handleApplyQuickRoute}
+            onOriginChange={search.changeOrigin}
+            onDestinationChange={search.changeDestination}
+            onSearch={search.search}
+            onSwap={search.swap}
+            onApplyQuickRoute={search.applyQuickRoute}
             onOpenShareFare={openShareFareModal}
-            itineraries={itineraries}
-            selectedItineraryIndex={selectedItineraryIndex}
-            onSelectItinerary={setSelectedItineraryIndex}
+            itinerary={activeItinerary}
+            searchStatus={search.searchStatus}
+            canAsk={Boolean(search.targets?.question)}
             currencySymbol={activeCurrencySymbol}
             isOnline={isOnline}
             liveQuestion={liveQuestion}
@@ -1771,12 +1288,12 @@ export function App() {
             onAskCommutersNearby={handleAskCommutersNearby}
             onRefreshQuestion={handleRefreshQuestion}
             onDismissQuestion={handleDismissLiveQuestion}
-            onAnswerLiveQuestion={(q) =>
+            onAnswerLiveQuestion={(question) =>
               setActiveSurvey({
-                id: q.question_id,
+                id: question.question_id,
                 targetKind: "question",
-                origin_label: q.origin_label,
-                destination_label: q.destination_label,
+                origin_label: question.origin_label,
+                destination_label: question.destination_label,
               })
             }
           />

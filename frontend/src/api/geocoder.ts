@@ -13,6 +13,7 @@ export interface MapPlaceSuggestion {
 
 const NIGERIA_BBOX = "2.66,4.24,14.68,13.90";
 const MAX_CONNECTOR_METERS = 350_000;
+const GEOCODING_TIMEOUT_MS = 6_000;
 
 export function formatNearestStopHint(place: MapPlaceSuggestion): string {
   if (place.distanceToStopMeters < 220) {
@@ -31,11 +32,19 @@ export async function searchNearbyMapPlaces(
   if (trimmed.length < 3 || stops.length === 0) {
     return [];
   }
-  const photonHits = await queryPhoton(trimmed, stops, signal);
-  if (photonHits.length > 0) {
-    return photonHits;
+  const controller = new AbortController();
+  if (signal?.aborted) return [];
+  const cancel = (): void => controller.abort();
+  signal?.addEventListener("abort", cancel, { once: true });
+  const deadline = globalThis.setTimeout(cancel, GEOCODING_TIMEOUT_MS);
+  try {
+    const matches = await queryPhoton(trimmed, stops, controller.signal);
+    if (matches.length > 0 || controller.signal.aborted) return matches;
+    return await queryNominatim(trimmed, stops, controller.signal);
+  } finally {
+    globalThis.clearTimeout(deadline);
+    signal?.removeEventListener("abort", cancel);
   }
-  return queryNominatim(trimmed, stops, signal);
 }
 
 async function queryPhoton(

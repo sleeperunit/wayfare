@@ -8,11 +8,13 @@ Built around community-contributed data and offline routing, Wayfare makes navig
 
 - **No Account Required**: Participate without registering or sharing personal information. Device-based ECDSA P-256 request signing, automatic identity recovery, and idempotent requests provide secure participation without conventional user accounts.
 
-- **Offline-First Route Discovery**: Bundled City Packs cover all 36 states and the FCT, enabling direct A-to-B route discovery without an internet connection. Online services add OpenStreetMap place lookup and OSRM road snapping.
+- **Offline-First Route Discovery**: Bundled City Packs cover all 36 states and the FCT. Wayfare recommends one journey, distinguishing direct corridors, connections and estimated routes. A `+` after the price means some legs are unpriced. Online services add OpenStreetMap place lookup and OSRM road snapping.
 
 - **Interactive Route Mapping**: Switch between an offline schematic diagram and an online MapLibre street map. Edit routes, reposition stops, align paths with roads, and share route updates with nearby commuters.
 
-- **Community-Powered Fare Updates**: Record fares alongside transport modes, traffic conditions, boarding information, and optional GPS tracks. Commuters can also ask nearby riders for current fares through location-targeted micro-surveys.
+- **Community-Powered Fare Updates**: Record fares alongside transport modes, traffic conditions, boarding information, and optional GPS tracks. Select both locations to ask commuters about a fare. Choose travel areas, pause incoming fare questions, or turn notifications on and off in Settings.
+
+- **Saved Reports**: Temporary failures are retried automatically while online and when connectivity returns. In Settings, retry pending reports or review rejected ones before discarding the saved copy.
 
 - **Privacy-Conscious Journey Recording**: Use the floating fare control to record optional journey details, including privacy-trimmed GPS tracks and GPX imports, without requiring continuous location sharing.
 
