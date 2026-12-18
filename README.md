@@ -8,7 +8,9 @@ Built around community-contributed data and offline routing, Wayfare makes navig
 
 - **No Account Required**: Participate without registering or sharing personal information. Device-based ECDSA P-256 request signing, automatic identity recovery, and idempotent requests provide secure participation without conventional user accounts.
 
-- **Offline-First Route Discovery**: Bundled City Packs contain selected transit hubs in all 36 states and the FCT, not a complete address directory. Offline searches use saved stop names and aliases. Online, select a landmark or street from the search results, or tap Street Map to drop a pin. A state choice biases searches without restricting them to that state. A `+` after the price means some legs are unpriced. OSRM road previews are driving estimates, not proof of a transit service or a pedestrian route.
+- **Place search**: Search for schools, markets, estates, streets and other landmarks alongside the transit stops in City Packs. Selecting a state prioritizes local matches without hiding the rest of Nigeria. Save a state under **Settings → Offline places by state** to search its directory offline. Check the mapped area before selecting a result. Missing a public landmark? Drop a pin on **Street Map** and choose **Suggest a place** to send it for review.
+
+- **Offline-First Route Discovery**: City Packs cover selected transport hubs in all 36 states and the FCT. Directory pins do not establish a transit service or a fare. A `+` after the price means some legs are unpriced. OSRM road previews are driving estimates, not verified transit or pedestrian directions.
 
 - **Interactive Route Mapping**: Switch between an offline schematic diagram and an online MapLibre street map. Edit routes, reposition stops, align paths with roads, and share route updates with nearby commuters. A new trace records geometry only; vehicle modes and fares come from separate reports.
 
@@ -79,6 +81,8 @@ uv run granian --interface asgi --host 127.0.0.1 --port 8000 --factory wayfare.m
 ```
 
 City Packs in `packs/*.json` are seeded automatically on startup. Check readiness at `http://127.0.0.1:8000/health/ready`.
+
+The nationwide directory is a separate import, not bundled in Git or seeded at startup. See [Place directory operations](PLACE_DIRECTORY.md) for source preparation, safe refreshes, offline downloads and landmark review. Without an import, search still has bundled stops and the online Photon fallback.
 
 ### 3. Start the Frontend PWA
 
@@ -151,3 +155,4 @@ npx playwright test
 
 - **Source Code**: MIT License ([LICENSE](LICENSE))
 - **Transit Datasets, City Packs, GeoJSON & GTFS Exports**: Open Data Commons Open Database License v1.0 — ODbL-1.0 ([DATA_LICENSE](DATA_LICENSE))
+- **Imported places**: Source-specific [credits and licences](frontend/public/place-sources.html). Preserve the per-record attribution and accompanying terms when redistributing directory data.
