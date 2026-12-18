@@ -33,8 +33,9 @@ frontend/playwright-report/
 test-results/
 frontend/test-results/
 
-# Local docs
+# Local docs and downloaded geographic extracts
 docs/
+.directory/
 
 # OS / Editor
 .DS_Store
