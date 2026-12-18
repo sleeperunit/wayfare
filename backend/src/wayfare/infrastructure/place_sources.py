@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 from shapely import STRtree
@@ -15,7 +16,11 @@ from shapely.geometry.base import BaseGeometry
 
 from wayfare.domain.places import Place, normalize_place
 
-Source = Literal["osm", "overture", "community"]
+Source = Literal["osm", "overture", "grid3", "community"]
+_GRID3_CREDIT = (
+    "eHealth Africa and Proxy Logics. 2020. Schools in Nigeria. GRID3. "
+    "https://grid3.gov.ng/ [CC BY; names and coordinates normalized]"
+)
 _CREDIT = "© OpenStreetMap contributors"
 _MAX_LINE = 16 * 1024 * 1024
 _GENERIC_RESIDENTIAL_NAMES = {
@@ -62,6 +67,26 @@ class SourcePlace(BaseModel):
     locality: str = Field(default="", max_length=512)
     address: str = Field(default="", max_length=1024)
     attribution: str = Field(min_length=1, max_length=1024)
+
+
+class _SchoolLabels(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    globalid: UUID
+    name: str | None
+    poi_type: Literal["School"]
+    wardname: str | None
+
+
+class _SchoolPoint(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False, strict=True)
+    type: Literal["Point"]
+    coordinates: tuple[float, float]
+
+
+class _SchoolFeature(BaseModel):
+    type: Literal["Feature"]
+    properties: _SchoolLabels
+    geometry: _SchoolPoint
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,15 +183,46 @@ def _read_records(path: Path, source: Source) -> Iterator[SourcePlace]:
                 raise ValueError(f"Oversized record: {path}:{line_number}")
             try:
                 raw = line.removeprefix(b"\x1e")
-                record = (
-                    _osm_place(json.loads(raw))
-                    if source == "osm"
-                    else SourcePlace.model_validate_json(raw)
-                )
+                record = _parse_record(raw, source)
             except (KeyError, ValueError, TypeError) as error:
                 raise ValueError(f"Invalid {source} record at {path}:{line_number}") from error
             if record is not None:
                 yield record
+
+
+def _parse_record(raw: bytes, source: Source) -> SourcePlace | None:
+    match source:
+        case "osm":
+            return _osm_place(json.loads(raw))
+        case "grid3":
+            return _grid3_school(_SchoolFeature.model_validate_json(raw))
+        case "overture" | "community":
+            return SourcePlace.model_validate_json(raw)
+
+
+def _grid3_school(feature: _SchoolFeature) -> SourcePlace | None:
+    labels = feature.properties
+    name = labels.name or ""
+    if normalize_place(name) in {
+        "",
+        "na",
+        "n a",
+        "unknown",
+        "school",
+        "primary school",
+        "secondary school",
+    }:
+        return None
+    longitude, latitude = feature.geometry.coordinates
+    return SourcePlace(
+        id=str(labels.globalid),
+        name=name,
+        kind="school",
+        locality=labels.wardname or "",
+        longitude=longitude,
+        latitude=latitude,
+        attribution=_GRID3_CREDIT,
+    )
 
 
 def _osm_place(feature: object) -> SourcePlace | None:

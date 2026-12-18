@@ -101,6 +101,20 @@ describe("Nigerian map places", () => {
     expect(resolved.hint).toContain("Check the location");
   });
 
+  it("labels historical schools, requires selection and prefers a current nearby record", async () => {
+    const originQuery = "Ward Primary School";
+    const historical = { ...place(originQuery, 3.38), source: "grid3", id: "grid3:ward", kind: "school" };
+    respondWith([historical]);
+    const [school] = await searchNearbyMapPlaces(originQuery, stops);
+    expect(school?.areaHint).toContain("2020 listing");
+    const resolved = await resolveSearchPins({ ...route, originQuery }, stops, new AbortController().signal);
+    expect(resolved.hint).toContain("listed in 2020");
+    expect(resolved.route.originPin).toBeNull();
+    respondWith([historical, { ...place(originQuery, 3.3801), source: "osm", id: "osm:ward" }]);
+    const nearby = await searchNearbyMapPlaces("Ward Primary", stops);
+    expect(nearby.map((match) => match.id)).toEqual(["osm:ward"]);
+  });
+
   it("uses a unique landmark's own pin without a fictitious connection to a faraway hub", async () => {
     respondWith([place("Badagry", 2.88)]);
     const resolved = await resolveSearchPins(route, stops, new AbortController().signal);

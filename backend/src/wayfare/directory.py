@@ -6,12 +6,13 @@ import argparse
 import asyncio
 from collections.abc import Sequence
 from pathlib import Path
+from typing import get_args
 
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from wayfare.config import load_settings
 from wayfare.infrastructure.directory_import import ImportScope, import_places
-from wayfare.infrastructure.place_sources import Boundaries, PlaceExtract
+from wayfare.infrastructure.place_sources import Boundaries, PlaceExtract, Source
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -19,7 +20,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--states", required=True, type=Path, help="Nigeria ADM1 GeoJSON")
     parser.add_argument("--districts", type=Path, help="Nigeria ADM2 GeoJSON")
-    parser.add_argument("--source", required=True, choices=("overture", "osm", "community"))
+    parser.add_argument("--source", required=True, choices=get_args(Source))
     parser.add_argument("--input", type=Path, action="append", required=True)
     parser.add_argument("--state", help="Only publish records in this state, e.g. abia")
     parser.add_argument("--minimum", type=int, default=1, help="Minimum distinct eligible places")

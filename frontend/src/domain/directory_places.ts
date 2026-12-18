@@ -45,14 +45,17 @@ export function areNearbyPlaces(first: PlacePoint, second: PlacePoint): boolean 
 
 
 export function placeCreditLabel(credits: readonly string[]): string {
-  const labels = credits.map((credit) => credit.startsWith("Overture Maps Foundation Places ")
-    ? "Overture Maps" : credit);
+  const labels = credits.map((credit) => {
+    if (credit.startsWith("Overture Maps Foundation Places ")) return "Overture Maps";
+    if (credit.startsWith("eHealth Africa and Proxy Logics. 2020. Schools in Nigeria. GRID3.")) return "GRID3 (2020)";
+    return credit;
+  });
   return [...new Set(labels)].join(" · ");
 }
 
 export function directoryContext(place: DirectoryPlace): string {
   const state = STATE_LABELS.get(place.state);
-  const kind = place.kind.replaceAll("_", " ");
+  const kind = place.source === "grid3" ? "school · 2020 listing" : place.kind.replaceAll("_", " ");
   if (place.needs_pin_check) {
     const listed = [place.address, place.locality].filter(Boolean).join(", ");
     const mapped = [place.district, state].filter(Boolean).join(", ");

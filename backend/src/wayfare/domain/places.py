@@ -109,7 +109,9 @@ def rank_places(matches: Iterable[PlaceMatch], search: PlaceSearch) -> list[Plac
     return selected
 
 
-def _rank_key(match: PlaceMatch, search: PlaceSearch) -> tuple[int, float, bool, float, str, str]:
+def _rank_key(
+    match: PlaceMatch, search: PlaceSearch
+) -> tuple[int, float, bool, bool, float, str, bool, str]:
     place = match.place
     distance = 0.0
     if search.origin is not None:
@@ -119,8 +121,10 @@ def _rank_key(match: PlaceMatch, search: PlaceSearch) -> tuple[int, float, bool,
         -_name_score(match, search.query),
         -match.similarity,
         place.state != search.state,
+        place.needs_pin_check,
         distance,
         match.normalized_name,
+        place.source == "grid3",
         place.id,
     )
 

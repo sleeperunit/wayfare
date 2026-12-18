@@ -12,6 +12,7 @@ export interface MapPlaceSuggestion {
   readonly label: string;
   readonly aliases?: readonly string[];
   readonly needsPinCheck?: boolean;
+  readonly isHistorical?: boolean;
   readonly areaHint: string;
   readonly latitude: number;
   readonly longitude: number;
@@ -115,15 +116,16 @@ function fromDirectory(place: DirectoryPlace): Candidate {
     id: place.id, label: place.name.trim(), aliases: place.aliases, state: place.state,
     latitude: place.latitude, longitude: place.longitude, areaHint: directoryContext(place),
     attribution: place.attribution.trim() || place.source,
-    needsPinCheck: place.needs_pin_check,
+    needsPinCheck: place.needs_pin_check, isHistorical: place.source === "grid3",
   };
 }
 
 function rankPlaces(candidates: Candidate[], query: string, region?: NigeriaStateMeta): Candidate[] {
   const needle = normalizePlaceText(query);
   const ranked: RankedCandidate[] = [];
-  // Keep the directory's pin and credit when Photon or a saved copy describes the same branch.
-  for (const place of candidates) {
+  // Prefer a current namesake over an archival school pin before collapsing nearby duplicates.
+  const ordered = candidates.toSorted((left, right) => Number(!!left.isHistorical) - Number(!!right.isHistorical));
+  for (const place of ordered) {
     const names = [place.label, ...(place.aliases ?? [])].map(normalizePlaceText);
     const tier = names.includes(needle) ? 3 : names.some((name) => name.startsWith(needle)) ? 2 : 1;
     const score = 2 * tier + Number(!!region && place.state === region.code);

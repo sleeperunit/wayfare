@@ -54,6 +54,44 @@ def test_should_prefer_containment_and_input_order_when_joining_boundaries(tmp_p
     assert list(scoped.records()) == [capital]
 
 
+def test_should_preserve_the_grid3_school_ward_identity_and_vintage(tmp_path: Path) -> None:
+    identity = "4621765a-c0db-4120-818c-94ce02e797cf"
+    labels = {"poi_type": "School", "globalid": identity, "wardname": "East Ward"}
+    source = tmp_path / "schools.geojsonl"
+    source.write_text(
+        "\n".join(
+            _feature(_POINT, name=name, **labels)
+            for name in (None, "NA", "Primary School", "Hill School")
+        )
+    )
+    districts = Boundaries(("North Council",), STRtree([box(7, 4.5, 8, 5)]))
+    (school,) = PlaceExtract("grid3", (source,), _STATES, districts).records()
+    assert (school.id, school.name, school.kind) == (f"grid3:{identity}", "Hill School", "school")
+    assert (school.locality, school.district, school.state) == (
+        "East Ward",
+        "North Council",
+        "akwa-ibom",
+    )
+    assert (school.longitude, school.latitude) == (7.25, 4.75)
+    assert "2020" in school.attribution and "CC BY" in school.attribution
+
+
+@pytest.mark.parametrize(
+    "changes", [{"globalid": "bad"}, {"poi_type": "Market"}, {"editor": "name"}]
+)
+def test_should_reject_unexpected_grid3_properties(tmp_path: Path, changes: dict[str, str]) -> None:
+    labels = {
+        "poi_type": "School",
+        "globalid": "4621765a-c0db-4120-818c-94ce02e797cf",
+        "wardname": "East Ward",
+        "name": "Hill School",
+    }
+    source = tmp_path / "schools.geojsonl"
+    source.write_text(_feature(_POINT, **(labels | changes)))
+    with pytest.raises(ValueError, match=r"Invalid grid3 record at .*schools.geojsonl:1$"):
+        list(PlaceExtract("grid3", (source,), _STATES).records())
+
+
 def test_should_fold_osm_tags_into_ordered_aliases_and_preserve_credit(tmp_path: Path) -> None:
     tags = {
         "short_name": "NM",
