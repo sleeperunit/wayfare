@@ -9,7 +9,9 @@ import {
   WALK_METERS_PER_MINUTE,
 } from "./offline_graph";
 
-export { haversineDistanceMeters, polylineDistanceMeters };
+import { normalizePlaceText, resolveStopMatches } from "./place_matching";
+
+export { haversineDistanceMeters, polylineDistanceMeters, resolveStopMatches };
 
 export interface CustomEndpointPin {
   readonly label: string;
@@ -41,7 +43,6 @@ type RoadCoordinates = RouteLegOption["coordinates"];
 type PathCost = (edge: GraphEdge, isTransfer: boolean) => number;
 type StrategyLabel = "Direct" | "Connecting route" | "Estimated route";
 
-const ROUTE_MATCH_LIMIT = 3;
 const METERS_PER_KM = 1_000;
 const TRACE_COST_FACTOR = 0.55;
 const DISTANCE_COST_PER_KM = 0.45;
@@ -61,46 +62,6 @@ const LONG_TRIP_MINUTES_PER_KM = 1.05;
 const LONG_TRIP_BASE_MINUTES = 12;
 const MIN_TRANSIT_MINUTES = 5;
 const MAX_TRANSIT_MINUTES = 960;
-
-export function resolveStopMatches(
-  stops: readonly StopZoneItem[],
-  queryText: string,
-  limit = 4,
-): StopZoneItem[] {
-  const normalized = normalizePlaceText(queryText);
-  if (!normalized) {
-    return [];
-  }
-  const queryTokens = normalized.split(" ").filter((tok) => tok.length >= 2);
-  const scored: { score: number; stop: StopZoneItem }[] = [];
-  for (const stop of stops) {
-    const candidates = [
-      normalizePlaceText(stop.slug),
-      normalizePlaceText(stop.name),
-      normalizePlaceText(stop.zone_name),
-      ...stop.aliases.map((alias) => normalizePlaceText(alias)),
-    ];
-    let bestScore = 0;
-    for (const candidate of candidates) {
-      bestScore = Math.max(bestScore, scoreSingleStopCandidate(candidate, normalized, queryTokens));
-    }
-    if (bestScore > 0) {
-      scored.push({ score: bestScore, stop });
-    }
-  }
-  if (scored.length === 0) {
-    return [];
-  }
-  scored.sort(
-    (left, right) => right.score - left.score || left.stop.name.localeCompare(right.stop.name),
-  );
-  const topScore = scored[0]!.score;
-  const minAllowedScore = topScore >= 90 ? 90 : Math.max(1, topScore - 15);
-  return scored
-    .filter((entry) => entry.score >= minAllowedScore)
-    .slice(0, limit)
-    .map((entry) => entry.stop);
-}
 
 export function stitchRoadCoordinatesBetweenStops(
   packs: readonly CompiledCityPack[],
@@ -157,39 +118,6 @@ function pathLabel(path: readonly GraphEdge[]): StrategyLabel {
   return path[0]!.source === "inferred" ? "Estimated route" : "Direct";
 }
 
-function normalizePlaceText(rawText: string): string {
-  return rawText.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-}
-
-function scoreSingleStopCandidate(
-  candidate: string,
-  normalized: string,
-  queryTokens: readonly string[],
-): number {
-  if (!candidate) return 0;
-  if (candidate === normalized) return 100;
-  const paddedCandidate = ` ${candidate} `;
-  const paddedQuery = ` ${normalized} `;
-  if (paddedCandidate.startsWith(paddedQuery)) return 90;
-  if (paddedCandidate.includes(paddedQuery)) return 78;
-  const partialScore = scorePartialMatch(candidate, normalized);
-  if (partialScore > 0 || queryTokens.length < 2) return partialScore;
-  const matchesTokens = queryTokens.every(
-    (token) =>
-      paddedCandidate.includes(` ${token} `) || (token.length >= 4 && candidate.includes(token)),
-  );
-  return matchesTokens ? 45 : 0;
-}
-
-function scorePartialMatch(candidate: string, normalized: string): number {
-  const hasTrailingDigitContinuation =
-    /[0-9]$/.test(normalized) && /^[0-9]/.test(candidate.slice(normalized.length));
-  if (normalized.length >= 3 && candidate.startsWith(normalized) && !hasTrailingDigitContinuation) {
-    return 70;
-  }
-  return normalized.length >= 4 && candidate.includes(normalized) ? 52 : 0;
-}
-
 function resolveEndpoint(
   stops: readonly StopZoneItem[],
   query: string,
@@ -204,7 +132,7 @@ function resolveEndpoint(
     const hub = stops.find((stop) => stop.slug === pin.nearestStopSlug);
     return hub && { hub, slugs: [hub.slug], name: pin.label, pin };
   }
-  const matches = resolveStopMatches(stops, query, ROUTE_MATCH_LIMIT);
+  const matches = resolveStopMatches(stops, query);
   const hub = matches[0];
   return hub && { hub, slugs: matches.map((stop) => stop.slug), name: hub.name || query, pin: null };
 }

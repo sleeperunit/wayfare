@@ -1,6 +1,6 @@
 {
   "pack_id": "ng-rivers-ph",
-  "version": "2026.12.4",
+  "version": "2026.12.5",
   "display_name": "Port Harcourt (Rivers State)",
   "country_code": "NG",
   "timezone": "Africa/Lagos",
@@ -49,7 +49,6 @@
       "aliases": [
         "choba",
         "uniport",
-        "uniport abuja campus",
         "choba junction"
       ],
       "latitude": 4.898366,
@@ -62,8 +61,7 @@
       "name": "Alakahia / UPTH",
       "aliases": [
         "alakahia",
-        "upth",
-        "teaching hospital"
+        "upth"
       ],
       "latitude": 4.88703,
       "longitude": 6.924276,
@@ -89,8 +87,7 @@
       "name": "Ada George (Location Junction)",
       "aliases": [
         "ada george",
-        "location junction",
-        "mgbuoba"
+        "location junction"
       ],
       "latitude": 4.85359,
       "longitude": 6.972128,
@@ -113,9 +110,6 @@
       "slug": "gra-junction",
       "name": "GRA Junction",
       "aliases": [
-        "gra",
-        "new gra",
-        "tombia",
         "tombia junction"
       ],
       "latitude": 4.823309,
@@ -129,10 +123,7 @@
       "aliases": [
         "waterlines",
         "water lines",
-        "aba road waterlines",
-        "port harcourt",
-        "ph",
-        "rivers"
+        "aba road waterlines"
       ],
       "latitude": 4.815535,
       "longitude": 7.009962,
@@ -143,8 +134,7 @@
       "slug": "garrison",
       "name": "Garrison Junction",
       "aliases": [
-        "garrison",
-        "orazi garrison"
+        "garrison"
       ],
       "latitude": 4.803073,
       "longitude": 7.00777,
@@ -170,8 +160,7 @@
       "aliases": [
         "mile 1",
         "mile one",
-        "mile 1 market",
-        "town"
+        "mile 1 market"
       ],
       "latitude": 4.7926,
       "longitude": 7.001575,
@@ -182,8 +171,7 @@
       "slug": "artillery",
       "name": "Artillery Junction",
       "aliases": [
-        "artillery",
-        "rumuogba"
+        "artillery"
       ],
       "latitude": 4.843359,
       "longitude": 7.037724,
@@ -196,8 +184,7 @@
       "aliases": [
         "slaughter",
         "trans amadi",
-        "trans-amadi",
-        "peter odili"
+        "trans-amadi"
       ],
       "latitude": 4.816646,
       "longitude": 7.041761,
@@ -209,8 +196,7 @@
       "name": "Oil Mill Market",
       "aliases": [
         "oil mill",
-        "oilmill",
-        "rumuokwurusi"
+        "oilmill"
       ],
       "latitude": 4.860071,
       "longitude": 7.082422,
@@ -234,8 +220,7 @@
       "name": "Oyigbo Express",
       "aliases": [
         "oyigbo",
-        "obigbo",
-        "timber junction"
+        "obigbo"
       ],
       "latitude": 4.881358,
       "longitude": 7.133413,

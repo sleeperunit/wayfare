@@ -43,6 +43,7 @@ export interface CorridorItem {
   readonly slug: string;
   readonly origin_slug: string;
   readonly destination_slug: string;
+  readonly intermediate_stop_slugs?: readonly string[];
   readonly callout_label: string;
   readonly vehicle_modes: readonly VehicleMode[];
   readonly coordinates: readonly (readonly [number, number])[];

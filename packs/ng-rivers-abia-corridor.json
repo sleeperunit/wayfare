@@ -1,6 +1,6 @@
 {
   "pack_id": "ng-rivers-abia-corridor",
-  "version": "2026.12.4",
+  "version": "2026.12.5",
   "display_name": "Port Harcourt - Aba - Umuahia Corridor",
   "country_code": "NG",
   "timezone": "Africa/Lagos",
@@ -35,10 +35,7 @@
       "aliases": [
         "waterlines",
         "water lines",
-        "aba road waterlines",
-        "port harcourt",
-        "ph",
-        "rivers"
+        "aba road waterlines"
       ],
       "latitude": 4.815535,
       "longitude": 7.009962,
@@ -49,8 +46,7 @@
       "slug": "oil-mill",
       "name": "Oil Mill Market",
       "aliases": [
-        "oil mill",
-        "rumuokwurusi"
+        "oil mill"
       ],
       "latitude": 4.860071,
       "longitude": 7.082422,
@@ -73,9 +69,7 @@
       "slug": "ariaria-junction",
       "name": "Ariaria / Aba Express Gate",
       "aliases": [
-        "ariaria",
-        "aba express",
-        "aba"
+        "ariaria"
       ],
       "latitude": 5.128325,
       "longitude": 7.33104,
@@ -100,8 +94,7 @@
       "name": "Ohiya Motor Park",
       "aliases": [
         "ohiya",
-        "ohiya park",
-        "umuahia park"
+        "ohiya park"
       ],
       "latitude": 5.510566,
       "longitude": 7.44626,
@@ -114,10 +107,7 @@
       "aliases": [
         "isi gate",
         "isigate",
-        "town",
-        "isi-gate market",
-        "umuahia",
-        "abia"
+        "isi-gate market"
       ],
       "latitude": 5.524044,
       "longitude": 7.493593,

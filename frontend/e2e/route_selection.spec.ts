@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 const origin = "Oshodi Transport Interchange";
-const destination = "Lekki / Ajah Roundabout";
+const destination = "Ajah Roundabout (Lagos)";
 
 test("keeps the rider's search and fare actions together through a delayed startup sync", async ({ page }) => {
   let releaseCatalog!: () => void;
@@ -28,7 +28,7 @@ test("keeps the rider's search and fare actions together through a delayed start
   await catalog;
   const card = page.getByTestId("itinerary-card");
   await expect(card).toContainText("Rumuokoro Junction");
-  await page.getByRole("button", { name: "Lagos: Oshodi to Lekki" }).click();
+  await page.getByRole("button", { name: "Lagos: Oshodi to Ajah" }).click();
   await expect(card).toContainText(origin);
   const startup = page.waitForResponse("**/api/v1/questions/mine");
   releaseCatalog();

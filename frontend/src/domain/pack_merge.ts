@@ -13,16 +13,21 @@ export function restorePacks(cached: Packs, bundled: Packs): Packs {
   let hasUpgrade = false;
   for (const bundle of bundled) {
     const saved = byId.get(bundle.pack_id);
-    if (saved?.version === bundle.version) continue;
+    if (saved && !isOlder(saved, bundle)) continue;
     byId.set(bundle.pack_id, mergeCommunityEdits(bundle, saved));
     hasUpgrade = true;
   }
   return hasUpgrade ? Array.from(byId.values()) : cached;
 }
 
-export function preserveCommunityEdits(incoming: Packs, current: Packs): Packs {
+export function preserveCommunityEdits(incoming: Packs, current: Packs, bundled: Packs = []): Packs {
   const byId = new Map(current.map((pack) => [pack.pack_id, pack]));
-  const merged = incoming.map((pack) => mergeCommunityEdits(pack, byId.get(pack.pack_id)));
+  const merged = incoming.map((pack) => {
+    const saved = byId.get(pack.pack_id);
+    if (saved === pack) return pack;
+    const bundle = bundled.find((seed) => seed.pack_id === pack.pack_id);
+    return mergeCommunityEdits(bundle ? applySeedMetadata(pack, bundle) : pack, saved);
+  });
   const unchanged = merged.length === current.length && merged.every((pack, index) => pack === current[index]);
   return unchanged ? current : merged;
 }
@@ -51,6 +56,27 @@ export function applyFareSummary(
     }),
   }));
   return hasMatch ? updated : packs;
+}
+
+function isOlder(pack: CompiledCityPack, seed: CompiledCityPack): boolean {
+  return pack.version.localeCompare(seed.version, "en", { numeric: true }) < 0;
+}
+
+// Older servers may still serve aliases for unrelated places. Keep their prices and traces.
+function applySeedMetadata(pack: CompiledCityPack, seed: CompiledCityPack): CompiledCityPack {
+  const upgrade = isOlder(pack, seed);
+  const stops = new Map(seed.stops.map((stop) => [stop.slug, stop]));
+  const corridors = new Map(seed.corridors.map((corridor) => [corridor.slug, corridor]));
+  return {
+    ...pack,
+    version: upgrade ? seed.version : pack.version,
+    stops: upgrade ? pack.stops.map((stop) => stops.get(stop.slug) ?? stop) : pack.stops,
+    corridors: pack.corridors.map((corridor) => {
+      const original = corridors.get(corridor.slug);
+      if (!original || corridor.intermediate_stop_slugs || corridor.verification_status === "community_traced") return corridor;
+      return { ...corridor, intermediate_stop_slugs: original.intermediate_stop_slugs };
+    }),
+  };
 }
 
 function mergeCommunityEdits(incoming: CompiledCityPack, current?: CompiledCityPack): CompiledCityPack {

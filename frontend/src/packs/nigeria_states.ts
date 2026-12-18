@@ -1,3 +1,6 @@
+import { rankStopSuggestions } from "../domain/place_matching";
+import type { StopZoneItem } from "../types";
+
 export interface NigeriaStateMeta {
   readonly code: string;
   readonly label: string;
@@ -64,19 +67,14 @@ export const POPULAR_STOP_SLUGS: readonly string[] = [
   "ibadan-iwo-road",
 ];
 
-export function filterRankedStopSuggestions<
-  T extends {
-    readonly slug: string;
-    readonly name: string;
-    readonly zone_name: string;
-    readonly aliases: readonly string[];
-  },
->(stops: readonly T[], rawQuery: string, limit = 6): T[] {
+export function filterRankedStopSuggestions(
+  stops: readonly StopZoneItem[], rawQuery: string, limit = 6,
+): StopZoneItem[] {
   const needle = rawQuery.trim().toLowerCase();
   if (!needle) {
     const bySlug = new Map(stops.map((stop) => [stop.slug, stop]));
     const curated = POPULAR_STOP_SLUGS.map((slug) => bySlug.get(slug)).filter(
-      (stop): stop is T => Boolean(stop),
+      (stop): stop is StopZoneItem => Boolean(stop),
     );
     const seen = new Set(curated.map((stop) => stop.slug));
     for (const stop of stops) {
@@ -87,30 +85,14 @@ export function filterRankedStopSuggestions<
     }
     return curated.slice(0, limit);
   }
-  const scored: { score: number; stop: T }[] = [];
-  for (const stop of stops) {
-    const lowerName = stop.name.toLowerCase();
-    if (lowerName === needle) continue;
-    const lowerZone = stop.zone_name.toLowerCase();
-    const aliasMatch = stop.aliases.some((alias) => alias.toLowerCase().includes(needle));
-    let score = 0;
-    if (lowerName.startsWith(needle)) score = 90;
-    else if (lowerName.includes(needle)) score = 70;
-    else if (aliasMatch) score = 55;
-    else if (lowerZone.includes(needle)) score = 40;
-    if (score > 0) {
-      scored.push({ score, stop });
-    }
-  }
-  scored.sort((a, b) => b.score - a.score || a.stop.name.localeCompare(b.stop.name));
-  return scored.slice(0, limit).map((item) => item.stop);
+  return rankStopSuggestions(stops, needle, limit);
 }
 
 export const NATIONWIDE_COMMUTE_ZONES: readonly { slug: string; label: string }[] = [
   { slug: "lagos-oshodi", label: "Lagos (Oshodi / Mainland)" },
-  { slug: "lagos-lekki-ajah", label: "Lagos (Island / Lekki)" },
-  { slug: "abuja-utako-berger", label: "Abuja (Berger / Utako)" },
-  { slug: "abuja-nyanya-mararaba", label: "Abuja (Nyanya / Kubwa)" },
+  { slug: "lagos-lekki-ajah", label: "Lagos (Ajah)" },
+  { slug: "abuja-utako-berger", label: "Abuja (Berger)" },
+  { slug: "abuja-nyanya-mararaba", label: "Abuja (Nyanya)" },
   { slug: "rumuokoro", label: "Port Harcourt (Rumuokoro)" },
   { slug: "choba-uniport", label: "Port Harcourt (Choba / UniPort)" },
   { slug: "waterlines", label: "Port Harcourt (Waterlines)" },

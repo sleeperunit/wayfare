@@ -1,6 +1,6 @@
 {
   "pack_id": "ng-nationwide",
-  "version": "2026.12.4",
+  "version": "2026.12.5",
   "display_name": "Nigeria Nationwide States & Metro Hubs",
   "country_code": "NG",
   "timezone": "Africa/Lagos",
@@ -55,10 +55,7 @@
       "name": "Waterlines Junction",
       "aliases": [
         "waterlines",
-        "aba road waterlines",
-        "port harcourt",
-        "ph",
-        "rivers"
+        "aba road waterlines"
       ],
       "latitude": 4.815535,
       "longitude": 7.009962,
@@ -70,7 +67,6 @@
       "name": "Osisioma Flyover (Aba)",
       "aliases": [
         "osisioma",
-        "aba",
         "aba flyover",
         "ariaria"
       ],
@@ -84,9 +80,7 @@
       "name": "Isi Gate Central Hub",
       "aliases": [
         "isi gate",
-        "isigate",
-        "umuahia",
-        "abia"
+        "isigate"
       ],
       "latitude": 5.524044,
       "longitude": 7.493593,
@@ -98,9 +92,6 @@
       "name": "Oshodi Transport Interchange",
       "aliases": [
         "oshodi",
-        "lagos",
-        "isolo",
-        "mushin",
         "oshodi terminal"
       ],
       "latitude": 6.556211,
@@ -110,13 +101,9 @@
     },
     {
       "slug": "lagos-ojota-berger",
-      "name": "Ojota / Ojodu Berger",
+      "name": "Ojota (Lagos)",
       "aliases": [
-        "ojota",
-        "berger lagos",
-        "ojodu berger",
-        "ketu",
-        "mile 12"
+        "ojota"
       ],
       "latitude": 6.588233,
       "longitude": 3.379154,
@@ -127,11 +114,7 @@
       "slug": "lagos-ikeja-along",
       "name": "Ikeja Underbridge",
       "aliases": [
-        "ikeja",
-        "computer village",
-        "agege",
-        "iyana ipaja",
-        "alausa"
+        "ikeja"
       ],
       "latitude": 6.59685,
       "longitude": 3.342246,
@@ -140,14 +123,10 @@
     },
     {
       "slug": "lagos-yaba-cms",
-      "name": "CMS Marina / Yaba",
+      "name": "CMS Marina (Lagos)",
       "aliases": [
         "cms",
-        "marina lagos",
-        "lagos island",
-        "obalende",
-        "yaba",
-        "surulere"
+        "marina lagos"
       ],
       "latitude": 6.450756,
       "longitude": 3.38963,
@@ -156,14 +135,9 @@
     },
     {
       "slug": "lagos-lekki-ajah",
-      "name": "Lekki / Ajah Roundabout",
+      "name": "Ajah Roundabout (Lagos)",
       "aliases": [
-        "lekki",
-        "ajah",
-        "victoria island",
-        "vi",
-        "sangotedo",
-        "chevron"
+        "ajah"
       ],
       "latitude": 6.469806,
       "longitude": 3.565154,
@@ -174,12 +148,7 @@
       "slug": "lagos-mile2-festac",
       "name": "Mile 2 Interchange",
       "aliases": [
-        "mile 2",
-        "festac",
-        "apapa",
-        "iyana iba",
-        "badagry",
-        "ojo"
+        "mile 2"
       ],
       "latitude": 6.465838,
       "longitude": 3.318967,
@@ -188,30 +157,20 @@
     },
     {
       "slug": "abuja-utako-berger",
-      "name": "Berger / Utako Park (Abuja)",
+      "name": "Berger Roundabout (Abuja)",
       "aliases": [
-        "abuja",
-        "fct",
-        "berger abuja",
-        "utako",
-        "jabi",
-        "wuse",
-        "garki"
+        "berger abuja"
       ],
       "latitude": 9.066707,
       "longitude": 7.451558,
       "zone_name": "FCT Abuja Central",
-      "boarding_hint": "Berger roundabout commuter bays and Utako interstate park"
+      "boarding_hint": "Commuter bays at Berger roundabout"
     },
     {
       "slug": "abuja-nyanya-mararaba",
-      "name": "Nyanya / AYA Junction (Abuja)",
+      "name": "Nyanya Junction (Abuja)",
       "aliases": [
-        "nyanya",
-        "aya",
-        "asokoro",
-        "karu",
-        "mararaba abuja"
+        "nyanya"
       ],
       "latitude": 9.026578,
       "longitude": 7.569993,
@@ -220,13 +179,9 @@
     },
     {
       "slug": "abuja-kubwa-junction",
-      "name": "Kubwa / Zuba Expressway (Abuja)",
+      "name": "Kubwa Junction (Abuja)",
       "aliases": [
-        "kubwa",
-        "gwarinpa",
-        "dutse alhaji",
-        "zuba",
-        "dei dei"
+        "kubwa"
       ],
       "latitude": 9.149068,
       "longitude": 7.33388,
@@ -235,13 +190,9 @@
     },
     {
       "slug": "abuja-gwagwalada",
-      "name": "Gwagwalada / Lugbe Axis (Abuja)",
+      "name": "Gwagwalada Junction (Abuja)",
       "aliases": [
-        "gwagwalada",
-        "lugbe",
-        "abuja airport",
-        "uniabuja",
-        "Giri"
+        "gwagwalada"
       ],
       "latitude": 8.943093,
       "longitude": 7.083676,
@@ -252,13 +203,7 @@
       "slug": "abeokuta-kuto-park",
       "name": "Kuto Motor Park (Abeokuta)",
       "aliases": [
-        "abeokuta",
-        "ogun",
-        "kuto",
-        "panseke",
-        "sango ota",
-        "sagamu",
-        "ijebu ode"
+        "kuto"
       ],
       "latitude": 7.137647,
       "longitude": 3.355767,
@@ -269,9 +214,7 @@
       "slug": "ibadan-challenge",
       "name": "Challenge Motor Park (Ibadan)",
       "aliases": [
-        "challenge ibadan",
-        "ring road ibadan",
-        "molete"
+        "challenge ibadan"
       ],
       "latitude": 7.345782,
       "longitude": 3.878094,
@@ -282,11 +225,7 @@
       "slug": "ibadan-iwo-road",
       "name": "Iwo Road Interchange (Ibadan)",
       "aliases": [
-        "ibadan",
-        "oyo",
-        "iwo road",
-        "agodi gate",
-        "monatan"
+        "iwo road"
       ],
       "latitude": 7.402388,
       "longitude": 3.9398,
@@ -297,11 +236,7 @@
       "slug": "ibadan-ojoo",
       "name": "Ojoo Terminal (Ibadan)",
       "aliases": [
-        "ojoo",
-        "ui ibadan",
-        "sango ibadan",
-        "ogbomoso",
-        "moniya"
+        "ojoo"
       ],
       "latitude": 7.466219,
       "longitude": 3.914419,
@@ -312,13 +247,7 @@
       "slug": "osogbo-olaiya-park",
       "name": "Olaiya / Old Garage (Osogbo)",
       "aliases": [
-        "osogbo",
-        "oshogbo",
-        "osun",
-        "olaiya",
-        "ile ife",
-        "ife",
-        "ilesa"
+        "olaiya"
       ],
       "latitude": 7.778188,
       "longitude": 4.549161,
@@ -329,11 +258,7 @@
       "slug": "ado-ekiti-fajuyi-park",
       "name": "Fajuyi / Akure Garage (Ado-Ekiti)",
       "aliases": [
-        "ado ekiti",
-        "ekiti",
-        "fajuyi",
-        "ikere",
-        "eksu"
+        "fajuyi"
       ],
       "latitude": 7.621105,
       "longitude": 5.221477,
@@ -344,12 +269,7 @@
       "slug": "akure-ilesha-garage",
       "name": "Ilesha / Benin Garage (Akure)",
       "aliases": [
-        "akure",
-        "ondo",
-        "ilesha garage",
-        "futa",
-        "ore",
-        "owo"
+        "ilesha garage"
       ],
       "latitude": 7.265193,
       "longitude": 5.166606,
@@ -360,11 +280,7 @@
       "slug": "benin-ring-road",
       "name": "Ring Road / Oba Market (Benin City)",
       "aliases": [
-        "benin",
-        "benin city",
-        "edo",
-        "ring road benin",
-        "sapele road benin"
+        "ring road benin"
       ],
       "latitude": 6.334997,
       "longitude": 5.622506,
@@ -373,13 +289,10 @@
     },
     {
       "slug": "benin-uselu-uniben",
-      "name": "Uselu / Uniben Ugbowo (Benin City)",
+      "name": "Uniben Ugbowo (Benin City)",
       "aliases": [
-        "uselu",
         "ugbowo",
-        "uniben",
-        "new benin",
-        "oluku"
+        "uniben"
       ],
       "latitude": 6.39238,
       "longitude": 5.611324,
@@ -390,12 +303,7 @@
       "slug": "warri-effurun-roundabout",
       "name": "Effurun Roundabout (Warri)",
       "aliases": [
-        "warri",
-        "effurun",
-        "enerhen",
-        "sapele",
-        "ughelli",
-        "pti"
+        "effurun"
       ],
       "latitude": 5.565502,
       "longitude": 5.784446,
@@ -405,13 +313,7 @@
     {
       "slug": "asaba-head-bridge",
       "name": "Koka / Niger Bridgehead (Asaba)",
-      "aliases": [
-        "asaba",
-        "delta",
-        "koka junction",
-        "summit asaba",
-        "agbor"
-      ],
+      "aliases": [],
       "latitude": 6.197274,
       "longitude": 6.716349,
       "zone_name": "Delta (Asaba)",
@@ -421,11 +323,7 @@
       "slug": "yenagoa-ekeki-park",
       "name": "Ekeki Motor Park (Yenagoa)",
       "aliases": [
-        "yenagoa",
-        "bayelsa",
-        "ekeki",
-        "tombia",
-        "swali"
+        "ekeki"
       ],
       "latitude": 4.928745,
       "longitude": 6.298089,
@@ -436,12 +334,8 @@
       "slug": "uyo-itam-park",
       "name": "Itam Motor Park (Uyo)",
       "aliases": [
-        "uyo",
-        "akwa ibom",
         "itam",
-        "itam park",
-        "ikot ekpene",
-        "eket"
+        "itam park"
       ],
       "latitude": 5.049851,
       "longitude": 7.893722,
@@ -450,14 +344,9 @@
     },
     {
       "slug": "calabar-etim-park",
-      "name": "Etim Edem / 8 Miles Park (Calabar)",
+      "name": "Etim Edem Park (Calabar)",
       "aliases": [
-        "calabar",
-        "cross river",
-        "etim edem",
-        "marian calabar",
-        "8 miles",
-        "ikom"
+        "etim edem"
       ],
       "latitude": 4.961102,
       "longitude": 8.330894,
@@ -468,11 +357,7 @@
       "slug": "onitsha-upper-iweka",
       "name": "Upper Iweka (Onitsha)",
       "aliases": [
-        "onitsha",
-        "anambra",
-        "upper iweka",
-        "nnewi",
-        "main market onitsha"
+        "upper iweka"
       ],
       "latitude": 6.122808,
       "longitude": 6.792401,
@@ -481,12 +366,9 @@
     },
     {
       "slug": "awka-unizik-junction",
-      "name": "Unizik / Aroma Junction (Awka)",
+      "name": "Unizik Junction (Awka)",
       "aliases": [
-        "awka",
-        "unizik",
-        "aroma junction",
-        "ekwueme square"
+        "unizik"
       ],
       "latitude": 6.225508,
       "longitude": 7.087078,
@@ -497,13 +379,7 @@
       "slug": "owerri-control-post",
       "name": "Control Post Roundabout (Owerri)",
       "aliases": [
-        "owerri",
-        "imo",
-        "control post",
-        "assumpta",
-        "futo",
-        "orlu",
-        "okigwe"
+        "control post"
       ],
       "latitude": 5.484611,
       "longitude": 7.018003,
@@ -514,12 +390,7 @@
       "slug": "enugu-holy-ghost",
       "name": "Holy Ghost / Ogbete Park (Enugu)",
       "aliases": [
-        "enugu",
-        "holy ghost",
-        "ogbete",
-        "old park enugu",
-        "nsukka",
-        "abakpa"
+        "holy ghost"
       ],
       "latitude": 6.439028,
       "longitude": 7.490545,
@@ -530,10 +401,7 @@
       "slug": "enugu-gariki-park",
       "name": "Gariki Awkunanaw Park (Enugu)",
       "aliases": [
-        "gariki",
-        "awkunanaw",
-        "agbani road enugu",
-        "mayor enugu"
+        "gariki"
       ],
       "latitude": 6.386736,
       "longitude": 7.493198,
@@ -544,11 +412,7 @@
       "slug": "abakaliki-spera-park",
       "name": "Abakaliki Main Park (Presco / Spera)",
       "aliases": [
-        "abakaliki",
-        "ebonyi",
-        "presco junction",
-        "spera in deo",
-        "afikpo"
+        "presco junction"
       ],
       "latitude": 6.325013,
       "longitude": 8.103091,
@@ -559,12 +423,7 @@
       "slug": "ilorin-post-office",
       "name": "Challenge / Post Office (Ilorin)",
       "aliases": [
-        "ilorin",
-        "kwara",
-        "post office ilorin",
-        "maraba ilorin",
-        "tanke",
-        "offa"
+        "post office ilorin"
       ],
       "latitude": 8.485469,
       "longitude": 4.555349,
@@ -573,15 +432,9 @@
     },
     {
       "slug": "lokoja-nataco-park",
-      "name": "Nataco / Felele Junction (Lokoja)",
+      "name": "Nataco Junction (Lokoja)",
       "aliases": [
-        "lokoja",
-        "kogi",
-        "nataco",
-        "ganaja",
-        "okene",
-        "anyigba",
-        "kabba"
+        "nataco"
       ],
       "latitude": 7.837056,
       "longitude": 6.736081,
@@ -590,15 +443,8 @@
     },
     {
       "slug": "minna-mobil-park",
-      "name": "Mobil / Tunga Park (Minna)",
-      "aliases": [
-        "minna",
-        "niger state",
-        "suleja",
-        "bida",
-        "tunga minna",
-        "bosso"
-      ],
+      "name": "Mobil Roundabout (Minna)",
+      "aliases": [],
       "latitude": 9.613749,
       "longitude": 6.556888,
       "zone_name": "Niger (Minna)",
@@ -607,12 +453,7 @@
     {
       "slug": "lafia-central-park",
       "name": "Lafia Central Motor Park",
-      "aliases": [
-        "lafia",
-        "nasarawa",
-        "keffi",
-        "akwanga"
-      ],
+      "aliases": [],
       "latitude": 8.502615,
       "longitude": 8.522792,
       "zone_name": "Nasarawa (Lafia)",
@@ -622,12 +463,7 @@
       "slug": "makurdi-wurukum-park",
       "name": "Wurukum Roundabout Park (Makurdi)",
       "aliases": [
-        "makurdi",
-        "benue",
-        "wurukum",
-        "high level makurdi",
-        "gboko",
-        "otukpo"
+        "wurukum"
       ],
       "latitude": 7.729081,
       "longitude": 8.539223,
@@ -636,14 +472,9 @@
     },
     {
       "slug": "jos-terminus-park",
-      "name": "Terminus / Farin Gada Park (Jos)",
+      "name": "Terminus Park (Jos)",
       "aliases": [
-        "jos",
-        "plateau",
-        "terminus jos",
-        "bukuru",
-        "farin gada",
-        "unijos"
+        "terminus jos"
       ],
       "latitude": 9.924204,
       "longitude": 8.889467,
@@ -654,12 +485,7 @@
       "slug": "kaduna-mando-park",
       "name": "Mando / Kawo Park (Kaduna)",
       "aliases": [
-        "kaduna",
-        "mando",
-        "kawo",
-        "television garage",
-        "sabon tasha",
-        "nda"
+        "mando"
       ],
       "latitude": 10.579267,
       "longitude": 7.427295,
@@ -668,13 +494,8 @@
     },
     {
       "slug": "zaria-pz-park",
-      "name": "PZ / Sabon Gari Park (Zaria)",
-      "aliases": [
-        "zaria",
-        "abu zaria",
-        "samaru",
-        "kofar doka"
-      ],
+      "name": "PZ Park (Zaria)",
+      "aliases": [],
       "latitude": 11.111481,
       "longitude": 7.72245,
       "zone_name": "Kaduna (Zaria)",
@@ -684,11 +505,8 @@
       "slug": "kano-sabon-gari",
       "name": "Sabon Gari / New Road Park (Kano)",
       "aliases": [
-        "kano",
         "sabon gari kano",
-        "new road kano",
-        "fagge",
-        "kofar ruwa"
+        "new road kano"
       ],
       "latitude": 12.015856,
       "longitude": 8.532203,
@@ -699,10 +517,7 @@
       "slug": "kano-naibawa-park",
       "name": "Naibawa Motor Park (Kano)",
       "aliases": [
-        "naibawa",
-        "zaria road kano",
-        "tarauni",
-        "buk kano"
+        "naibawa"
       ],
       "latitude": 11.946254,
       "longitude": 8.545781,
@@ -713,9 +528,7 @@
       "slug": "kano-yankaba-park",
       "name": "Yankaba Motor Park (Kano)",
       "aliases": [
-        "yankaba",
-        "hadejia road kano",
-        "wudil road"
+        "yankaba"
       ],
       "latitude": 12.021853,
       "longitude": 8.591396,
@@ -726,10 +539,7 @@
       "slug": "katsina-central-park",
       "name": "Kofar Kaura / Central Park (Katsina)",
       "aliases": [
-        "katsina",
-        "kofar kaura",
-        "daura",
-        "funtua"
+        "kofar kaura"
       ],
       "latitude": 12.985497,
       "longitude": 7.617103,
@@ -739,12 +549,7 @@
     {
       "slug": "dutse-central-park",
       "name": "Dutse Central Park (Jigawa)",
-      "aliases": [
-        "dutse",
-        "jigawa",
-        "hadejia",
-        "gumel"
-      ],
+      "aliases": [],
       "latitude": 11.702424,
       "longitude": 9.339121,
       "zone_name": "Jigawa (Dutse)",
@@ -753,12 +558,7 @@
     {
       "slug": "gusau-central-park",
       "name": "Gusau Central Park (Zamfara)",
-      "aliases": [
-        "gusau",
-        "zamfara",
-        "kaura namoda",
-        "talata mafara"
-      ],
+      "aliases": [],
       "latitude": 12.162988,
       "longitude": 6.661775,
       "zone_name": "Zamfara (Gusau)",
@@ -767,12 +567,7 @@
     {
       "slug": "sokoto-central-park",
       "name": "Sokoto Central Motor Park",
-      "aliases": [
-        "sokoto",
-        "udus",
-        "illela",
-        "bodinga"
-      ],
+      "aliases": [],
       "latitude": 13.053411,
       "longitude": 5.247174,
       "zone_name": "Sokoto",
@@ -781,13 +576,7 @@
     {
       "slug": "birnin-kebbi-central",
       "name": "Birnin Kebbi Central Park",
-      "aliases": [
-        "birnin kebbi",
-        "kebbi",
-        "argungu",
-        "jega",
-        "yauri"
-      ],
+      "aliases": [],
       "latitude": 12.453594,
       "longitude": 4.197505,
       "zone_name": "Kebbi (Birnin Kebbi)",
@@ -796,12 +585,7 @@
     {
       "slug": "bauchi-mudallabi-park",
       "name": "Yankari / Mudallabi Park (Bauchi)",
-      "aliases": [
-        "bauchi",
-        "atbu",
-        "awalah",
-        "azare"
-      ],
+      "aliases": [],
       "latitude": 10.310261,
       "longitude": 9.844101,
       "zone_name": "Bauchi",
@@ -810,11 +594,7 @@
     {
       "slug": "gombe-central-park",
       "name": "Gombe Line Central Park",
-      "aliases": [
-        "gombe",
-        "tumfure",
-        "biu road gombe"
-      ],
+      "aliases": [],
       "latitude": 10.28977,
       "longitude": 11.167057,
       "zone_name": "Gombe",
@@ -824,11 +604,7 @@
       "slug": "yola-jimeta-park",
       "name": "Jimeta Modern Park (Yola)",
       "aliases": [
-        "yola",
-        "jimeta",
-        "adamawa",
-        "mubi",
-        "numan"
+        "jimeta"
       ],
       "latitude": 9.276647,
       "longitude": 12.449808,
@@ -839,11 +615,7 @@
       "slug": "jalingo-central-park",
       "name": "Roadblock / Central Park (Jalingo)",
       "aliases": [
-        "jalingo",
-        "taraba",
-        "roadblock jalingo",
-        "wukari",
-        "zing"
+        "roadblock jalingo"
       ],
       "latitude": 8.893654,
       "longitude": 11.359475,
@@ -853,12 +625,7 @@
     {
       "slug": "damaturu-central-park",
       "name": "Damaturu Central Park (Yobe)",
-      "aliases": [
-        "damaturu",
-        "yobe",
-        "potiskum",
-        "gashua"
-      ],
+      "aliases": [],
       "latitude": 11.747125,
       "longitude": 11.960742,
       "zone_name": "Yobe (Damaturu)",
@@ -867,12 +634,7 @@
     {
       "slug": "maiduguri-kano-park",
       "name": "Kano Motor Park (Maiduguri)",
-      "aliases": [
-        "maiduguri",
-        "borno",
-        "unimaid",
-        "post office maiduguri"
-      ],
+      "aliases": [],
       "latitude": 11.838368,
       "longitude": 13.12208,
       "zone_name": "Borno (Maiduguri)",

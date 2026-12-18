@@ -65,16 +65,16 @@ const QUICK_ROUTES: readonly {
   {
     cityTag: "Lagos",
     fromShort: "Oshodi",
-    toShort: "Lekki",
+    toShort: "Ajah",
     origin: "Oshodi Transport Interchange",
-    destination: "Lekki / Ajah Roundabout",
+    destination: "Ajah Roundabout (Lagos)",
   },
   {
     cityTag: "Abuja",
     fromShort: "Berger",
     toShort: "Gwagwalada",
-    origin: "Berger / Utako Park (Abuja)",
-    destination: "Gwagwalada / Lugbe Axis (Abuja)",
+    origin: "Berger Roundabout (Abuja)",
+    destination: "Gwagwalada Junction (Abuja)",
   },
   {
     cityTag: "PH",

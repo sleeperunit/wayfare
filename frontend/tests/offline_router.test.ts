@@ -29,6 +29,13 @@ describe("offline_router", () => {
     expect(mileOneMatches.every((stop) => stop.slug !== "lagos-mile12")).toBe(true);
   });
 
+  it.each(["Badagry", "Yaba", "FUTO", "Lagos", "Berger", "Lekki", "Nsukka", "Port Harcourt"])(
+    "does not route from an unrelated stop for %s", (query) => {
+      expect(resolveStopMatches(BUNDLED_CITY_PACKS.flatMap((pack) => pack.stops), query)).toEqual([]);
+      expect(findOfflineItineraries(BUNDLED_CITY_PACKS, query, "Rumuokoro")).toEqual([]);
+    },
+  );
+
   it("should format trip durations above 59 minutes into hours and minutes", () => {
     expect(formatDurationMinutes(18)).toBe("18 min");
     expect(formatDurationMinutes(59)).toBe("59 min");
@@ -122,9 +129,9 @@ describe("offline_router", () => {
   });
 
   it.each([
-    ["Oshodi", "Lekki", "lagos-lekki-ajah", 1],
+    ["Oshodi", "Ajah", "lagos-lekki-ajah", 1],
     ["Berger Abuja", "Sabon Gari Kano", "kano-sabon-gari", 4],
-    ["Lagos", "Port Harcourt", "waterlines", 6],
+    ["Ikeja Underbridge", "Waterlines", "waterlines", 6],
   ] as const)("should keep connecting legs from %s to %s", (origin, destination, finalSlug, changes) => {
     const options = findOfflineItineraries(BUNDLED_CITY_PACKS, origin, destination);
     expect(options).toHaveLength(1);

@@ -1,6 +1,6 @@
 {
   "pack_id": "ng-abia-umuahia",
-  "version": "2026.12.4",
+  "version": "2026.12.5",
   "display_name": "Umuahia (Abia State)",
   "country_code": "NG",
   "timezone": "Africa/Lagos",
@@ -49,10 +49,7 @@
       "aliases": [
         "isi gate",
         "isigate",
-        "town",
-        "isi-gate market",
-        "umuahia",
-        "abia"
+        "isi-gate market"
       ],
       "latitude": 5.524044,
       "longitude": 7.493593,
@@ -63,9 +60,7 @@
       "slug": "okpara-square",
       "name": "Okpara Square / Tower",
       "aliases": [
-        "okpara square",
-        "tower",
-        "cooperative"
+        "okpara square"
       ],
       "latitude": 5.523725,
       "longitude": 7.490286,
@@ -77,8 +72,7 @@
       "name": "FMC Umuahia",
       "aliases": [
         "fmc",
-        "federal medical centre",
-        "hospital"
+        "federal medical centre umuahia"
       ],
       "latitude": 5.517297,
       "longitude": 7.491887,
@@ -89,9 +83,7 @@
       "slug": "umuwaya-road",
       "name": "Umuwaya Road / Library",
       "aliases": [
-        "umuwaya",
-        "library",
-        "bank road"
+        "umuwaya"
       ],
       "latitude": 5.531031,
       "longitude": 7.490213,
@@ -103,8 +95,7 @@
       "name": "Low Cost Housing Estate",
       "aliases": [
         "low cost",
-        "lowcost",
-        "ahiaeke low cost"
+        "lowcost"
       ],
       "latitude": 5.534458,
       "longitude": 7.4821,
@@ -127,8 +118,7 @@
       "slug": "amuzukwu",
       "name": "Amuzukwu Junction",
       "aliases": [
-        "amuzukwu",
-        "old umuahia"
+        "amuzukwu"
       ],
       "latitude": 5.538631,
       "longitude": 7.496199,
@@ -139,8 +129,7 @@
       "slug": "mission-hill",
       "name": "Mission Hill / Aba Road",
       "aliases": [
-        "mission hill",
-        "aba road"
+        "mission hill"
       ],
       "latitude": 5.507493,
       "longitude": 7.488493,
@@ -152,8 +141,7 @@
       "name": "Ohiya Motor Park",
       "aliases": [
         "ohiya",
-        "ohiya park",
-        "mechanic village"
+        "ohiya park"
       ],
       "latitude": 5.510566,
       "longitude": 7.44626,
@@ -164,8 +152,7 @@
       "slug": "ubakala",
       "name": "Ubakala Junction",
       "aliases": [
-        "ubakala",
-        "apumiri"
+        "ubakala"
       ],
       "latitude": 5.480946,
       "longitude": 7.456228,
@@ -178,8 +165,7 @@
       "aliases": [
         "umudike",
         "mouau",
-        "michael okpara",
-        "nrcri"
+        "michael okpara"
       ],
       "latitude": 5.480479,
       "longitude": 7.543414,

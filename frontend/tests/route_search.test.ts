@@ -7,7 +7,7 @@ import { useRouteSearch } from "../src/useRouteSearch";
 
 const stops = BUNDLED_CITY_PACKS.flatMap((pack) => pack.stops);
 const custom = { label: "Unlisted market", latitude: 4.92, longitude: 6.91, nearestStopSlug: "choba-uniport" };
-const lagos = ["Oshodi Transport Interchange", "Lekki / Ajah Roundabout"] as const;
+const lagos = ["Oshodi Transport Interchange", "Ajah Roundabout (Lagos)"] as const;
 
 afterEach(() => {
   vi.restoreAllMocks();

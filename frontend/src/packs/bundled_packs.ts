@@ -24,6 +24,7 @@ interface RawPackFile {
     readonly slug: string;
     readonly origin_slug: string;
     readonly destination_slug: string;
+    readonly intermediate_stop_slugs: readonly string[];
     readonly callout_label: string;
     readonly vehicle_modes: readonly string[];
     readonly coordinates: readonly number[][];
@@ -51,6 +52,7 @@ function adaptRawPack(rawPack: RawPackFile): CompiledCityPack {
     slug: corridor.slug,
     origin_slug: corridor.origin_slug,
     destination_slug: corridor.destination_slug,
+    intermediate_stop_slugs: corridor.intermediate_stop_slugs,
     callout_label: corridor.callout_label,
     vehicle_modes: corridor.vehicle_modes as VehicleMode[],
     coordinates: corridor.coordinates.map(

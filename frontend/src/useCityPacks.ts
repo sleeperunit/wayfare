@@ -39,7 +39,7 @@ export function useCityPacks(notify: (message: string) => void) {
     const incoming = await syncCityPacksFromServer(snapshot);
     // A response based on old ETags cannot supersede a newer fare or trace edit.
     if (latest.current !== snapshot || !incoming.length) return false;
-    await updatePacks((current) => preserveCommunityEdits(incoming, current));
+    await updatePacks((current) => preserveCommunityEdits(incoming, current, BUNDLED_CITY_PACKS));
     return true;
   }, [updatePacks]);
 

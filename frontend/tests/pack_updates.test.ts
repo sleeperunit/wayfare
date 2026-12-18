@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as client from "../src/api/client";
-import { restorePacks } from "../src/domain/pack_merge";
+import { preserveCommunityEdits, restorePacks } from "../src/domain/pack_merge";
 import { BUNDLED_CITY_PACKS } from "../src/packs/bundled_packs";
 import { loadCachedPacks } from "../src/storage/offline_store";
 import type { CompiledCityPack } from "../src/types";
@@ -32,6 +32,18 @@ describe("City Pack cache", () => {
     expect(await refreshing).toBe(false);
     expect(packs.current.allPacks[0]).toBe(reported);
     expect(await loadCachedPacks()).toEqual([reported]);
+  });
+
+  it("does not restore misleading names and aliases when the server is behind the app", () => {
+    const legacy = {
+      ...reported, version: "2026.12.4", etag: "live",
+      stops: reported.stops.map((stop) => ({ ...stop, aliases: ["unrelated city"] })),
+      corridors: reported.corridors.map(({ intermediate_stop_slugs: _, ...corridor }) => corridor),
+    };
+    const [merged] = preserveCommunityEdits([legacy], [original], BUNDLED_CITY_PACKS);
+    expect(merged?.stops).toEqual(original.stops);
+    expect(merged?.corridors).toEqual(reported.corridors);
+    expect(merged?.etag).toBe("live");
   });
 
   it("keeps reports and additional cached regions during a bundle upgrade", () => {
