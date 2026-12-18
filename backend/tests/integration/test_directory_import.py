@@ -215,6 +215,36 @@ async def test_should_apply_the_ten_percent_shrink_limit_only_to_the_replaced_sc
     assert rows == [row for row in before[1] if row["id"] != local[-1].id]
 
 
+async def test_should_flag_only_distant_listings_and_clear_warnings_after_correction(
+    directory_db: DirectoryDatabase,
+) -> None:
+    engine, _ = directory_db
+    scope = ImportScope("overture")
+    listings = [
+        replace(
+            _MARKET,
+            id=f"overture:ingest-{number}",
+            source="overture",
+            name=f"Store {number}",
+            latitude=5.5 + number / 10000,
+            locality="Umuahia",
+            district="Central Ward",
+        )
+        for number in range(20)
+    ]
+    distant = replace(listings[0], id="overture:ingest-school", name="Hill School", latitude=4.9)
+    sparse = replace(distant, id="overture:ingest-sparse", name="Café", locality="Other City")
+    await import_places(engine, [*listings, distant, sparse], scope)
+    async with AsyncSession(engine) as session:
+        page, _ = await offline_places(session, "abia", 30, None)
+        assert [place.id for place in page if place.needs_pin_check] == [distant.id]
+        query = PlaceSearch("hill school", state="abia", origin=None, limit=5)
+        assert await search_places(session, query) == [replace(distant, needs_pin_check=True)]
+        corrected = replace(distant, latitude=5.51)
+        await import_places(engine, [corrected], scope)
+        assert await search_places(session, query) == [corrected]
+
+
 async def _snapshot(engine: AsyncEngine) -> tuple[int, list[RowMapping]]:
     async with engine.connect() as connection:
         version = await connection.execute(text("SELECT version FROM directory_version"))
@@ -227,6 +257,7 @@ async def _restore_directory(engine: AsyncEngine, version: int) -> None:
         await connection.execute(
             text("DELETE FROM directory_places WHERE id LIKE :pattern"), {"pattern": "%:ingest-%"}
         )
+        await connection.execute(text("REFRESH MATERIALIZED VIEW directory_pin_checks"))
         await connection.execute(
             text("UPDATE directory_version SET version = :version"), {"version": version}
         )
@@ -236,6 +267,7 @@ def _survey_record(place: Place) -> str:
     fields = asdict(place)
     fields.pop("source")
     fields.pop("district")
+    fields.pop("needs_pin_check")
     fields.update(id=place.id.removeprefix("community:"), state="Provider guess")
     return json.dumps(fields) + "\n"
 

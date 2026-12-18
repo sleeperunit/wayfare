@@ -154,6 +154,7 @@ async def test_should_publish_a_reviewed_pin_once_without_adding_transit(
         "longitude": 7.48,
         "state": "abia",
         "district": "Umuahia South",
+        "needs_pin_check": False,
         "locality": "",
         "address": "",
         "source": "community",

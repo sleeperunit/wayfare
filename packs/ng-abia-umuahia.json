@@ -1,6 +1,6 @@
 {
   "pack_id": "ng-abia-umuahia",
-  "version": "2026.12.5",
+  "version": "2026.12.6",
   "display_name": "Umuahia (Abia State)",
   "country_code": "NG",
   "timezone": "Africa/Lagos",
@@ -99,8 +99,8 @@
       ],
       "latitude": 5.534458,
       "longitude": 7.4821,
-      "zone_name": "World Bank / Low Cost",
-      "boarding_hint": "Estate gate junction along Umuwaya extension"
+      "zone_name": "Umuahia · Check pin",
+      "boarding_hint": "Estate entrance unverified. Check this pin or drop one at the correct gate."
     },
     {
       "slug": "world-bank",

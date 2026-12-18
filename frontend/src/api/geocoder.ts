@@ -11,6 +11,7 @@ export interface MapPlaceSuggestion {
   readonly id: string;
   readonly label: string;
   readonly aliases?: readonly string[];
+  readonly needsPinCheck?: boolean;
   readonly areaHint: string;
   readonly latitude: number;
   readonly longitude: number;
@@ -110,6 +111,7 @@ function fromDirectory(place: DirectoryPlace): Candidate {
     id: place.id, label: place.name.trim(), aliases: place.aliases, state: place.state,
     latitude: place.latitude, longitude: place.longitude, areaHint: directoryContext(place),
     attribution: place.attribution.trim() || place.source,
+    needsPinCheck: place.needs_pin_check,
   };
 }
 

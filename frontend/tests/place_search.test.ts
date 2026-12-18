@@ -76,6 +76,31 @@ describe("Nigerian map places", () => {
     expect(resolved.hint).toContain("Choose a specific result");
   });
 
+  it("does not treat a city and its differently named LGA as a pin conflict", async () => {
+    const originQuery = "Palm Avenue Nursery";
+    respondWith([{
+      ...place(originQuery, 3.35), locality: "Lagos", district: "Ikeja", needs_pin_check: false,
+    }]);
+    const [nursery] = await searchNearbyMapPlaces(originQuery, stops);
+    expect(nursery?.areaHint).toContain("Ikeja");
+    expect(nursery?.areaHint).not.toContain("Check pin");
+    const resolved = await resolveSearchPins({ ...route, originQuery }, stops, new AbortController().signal);
+    expect(resolved.route.originPin?.label).toBe(originQuery);
+  });
+
+  it("requires explicit selection for a pin far outside the listed city", async () => {
+    const originQuery = "New Era International School";
+    respondWith([{
+      ...place(originQuery, 7.23722), latitude: 4.90667, locality: "Umuahia", district: "Ukwa West", state: "abia",
+      needs_pin_check: true,
+    }]);
+    const [school] = await searchNearbyMapPlaces(originQuery, stops);
+    expect(school?.areaHint).toContain("Pin: Ukwa West, Abia");
+    const resolved = await resolveSearchPins({ ...route, originQuery }, stops, new AbortController().signal);
+    expect(resolved.route.originPin).toBeNull();
+    expect(resolved.hint).toContain("Check the location");
+  });
+
   it("uses a unique landmark's own pin without a fictitious connection to a faraway hub", async () => {
     respondWith([place("Badagry", 2.88)]);
     const resolved = await resolveSearchPins(route, stops, new AbortController().signal);

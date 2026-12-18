@@ -25,9 +25,10 @@ _PLACE_FIELDS = (
     "id, name, aliases, kind, latitude, longitude, state, locality, address, source, "
     "attribution, district"
 )
-_MATCH_FIELDS = f"{_PLACE_FIELDS}, normalized_name"
+_PIN_CHECK = "id IN (SELECT id FROM directory_pin_checks) AS needs_pin_check"
+_MATCH_FIELDS = f"{_PLACE_FIELDS}, normalized_name, {_PIN_CHECK}"
 _OFFLINE_PAGE = text(f"""
-    SELECT {_PLACE_FIELDS} FROM directory_places
+    SELECT {_PLACE_FIELDS}, {_PIN_CHECK} FROM directory_places
     WHERE state = :state AND id > :last_id
     ORDER BY id LIMIT :page_size
 """)
@@ -157,7 +158,7 @@ def _literal_sources(
         # Apply text filtering outside the KNN limit: a rare term must not walk the whole GiST.
         sources.append(f"""(
             SELECT {_MATCH_FIELDS} FROM (
-                SELECT {_MATCH_FIELDS}, search_text FROM directory_places
+                SELECT {_PLACE_FIELDS}, normalized_name, search_text FROM directory_places
                 ORDER BY location <->
                     ST_SetSRID(ST_MakePoint(:longitude, :latitude), 4326)::geography
                 LIMIT 256
@@ -198,4 +199,5 @@ def _place(row: RowMapping) -> Place:
         source=row["source"],
         attribution=row["attribution"],
         district=row["district"],
+        needs_pin_check=row["needs_pin_check"],
     )

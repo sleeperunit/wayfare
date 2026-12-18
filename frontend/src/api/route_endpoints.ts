@@ -63,6 +63,9 @@ async function resolvePin(
     const normalized = normalizePlaceText(query);
     const exact = places.filter((place) => normalizePlaceText(place.label) === normalized ||
       place.aliases?.some((alias) => normalizePlaceText(alias) === normalized));
+    if (exact.length === 1 && exact[0]?.needsPinCheck) {
+      return { pin: null, hint: "This pin is far from other listings in the same city. Check the location before selecting it." };
+    }
     if (!hasSuggestions && exact.length === 1) return { pin: placePin(exact[0]!) };
     if (places.length || hasSuggestions) return { pin: null, hint: choice };
     const hint = navigator.onLine ? `No match for “${query.trim()}”. Add the city or drop a pin.`

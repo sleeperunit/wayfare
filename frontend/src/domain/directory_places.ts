@@ -11,6 +11,8 @@ export interface DirectoryPlace {
   readonly longitude: number;
   readonly state: string;
   readonly locality: string;
+  readonly district?: string;
+  readonly needs_pin_check?: boolean;
   readonly address: string;
   readonly source: string;
   readonly attribution: string;
@@ -26,6 +28,8 @@ export function isDirectoryPlace(value: unknown): value is DirectoryPlace {
   const text = [place.id, place.name, place.kind, place.locality, place.address, place.source, place.attribution];
   if (!text.every((field) => typeof field === "string")) return false;
   if (!place.id?.trim() || !place.name?.trim() || !STATE_LABELS.has(place.state ?? "")) return false;
+  if (place.district !== undefined && typeof place.district !== "string") return false;
+  if (place.needs_pin_check !== undefined && typeof place.needs_pin_check !== "boolean") return false;
   if (!Array.isArray(place.aliases) || !place.aliases.every((alias) => typeof alias === "string")) return false;
   return isNigerianPoint(place.latitude, place.longitude);
 }
@@ -39,10 +43,18 @@ export function areNearbyPlaces(first: PlacePoint, second: PlacePoint): boolean 
   return haversineDistanceMeters(first.latitude, first.longitude, second.latitude, second.longitude) <= DUPLICATE_RADIUS_METERS;
 }
 
+
 export function directoryContext(place: DirectoryPlace): string {
-  const area = [place.address, place.locality, STATE_LABELS.get(place.state)]
+  const state = STATE_LABELS.get(place.state);
+  const kind = place.kind.replaceAll("_", " ");
+  if (place.needs_pin_check) {
+    const listed = [place.address, place.locality].filter(Boolean).join(", ");
+    const mapped = [place.district, state].filter(Boolean).join(", ");
+    return `Check pin · Pin: ${mapped} · Listed: ${listed} · ${kind}`;
+  }
+  const area = [place.address, place.locality, place.district, state]
     .filter((part) => part && part !== place.name);
-  return [place.kind.replaceAll("_", " "), [...new Set(area)].join(", ") || "Nigeria"].filter(Boolean).join(" · ");
+  return [kind, [...new Set(area)].join(", ") || "Nigeria"].filter(Boolean).join(" · ");
 }
 
 export function directoryKeys(place: DirectoryPlace): string[] {
@@ -58,6 +70,7 @@ export function matchesDirectoryTerms(place: DirectoryPlace, terms: readonly str
 
 function searchableWords(place: DirectoryPlace): string[] {
   return normalizePlaceText([
-    place.name, ...place.aliases, place.address, place.locality, place.state, STATE_LABELS.get(place.state),
+    place.name, ...place.aliases, place.address, place.locality, place.district, place.kind,
+    place.state, STATE_LABELS.get(place.state),
   ].join(" ")).split(" ");
 }

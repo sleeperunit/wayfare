@@ -93,8 +93,16 @@ async def import_places(
         removed = await _retire_missing(connection, scope, count) if scope.replace else 0
         changed = (await connection.execute(_PUBLISH)).rowcount
         if changed or removed:
-            await connection.execute(text("UPDATE directory_version SET version = version + 1"))
+            await _advance_snapshot(connection, scope.source)
         return Published(count, changed, removed)
+
+
+async def _advance_snapshot(connection: AsyncConnection, source: Source) -> None:
+    if source == "overture":
+        await connection.execute(
+            text("REFRESH MATERIALIZED VIEW CONCURRENTLY directory_pin_checks")
+        )
+    await connection.execute(text("UPDATE directory_version SET version = version + 1"))
 
 
 async def _stage_records(

@@ -73,7 +73,8 @@ describe("offline places", () => {
 
   it.each([
     ["missing cursor", { places: [library] }],
-    ["repeated cursor", { places: [], next_cursor: "same" }],
+    ["repeated cursor", { places: [gate], next_cursor: "same" }],
+    ["empty page", { places: [], next_cursor: null }],
     ["foreign state", { places: [{ ...library, state: "lagos" }], next_cursor: null }],
     ["invalid coordinate", { places: [{ ...library, latitude: null }], next_cursor: null }],
     ["duplicate ID", { places: [library], next_cursor: null }],
@@ -83,6 +84,19 @@ describe("offline places", () => {
     await expect(downloadStatePlaces("abia", new AbortController().signal)).rejects.toThrow();
     expect(await offline(gate.name)).toHaveLength(1);
     expect(await offline(library.name)).toHaveLength(0);
+  });
+
+  it("retains pin warnings and searches by mapped district and kind offline", async () => {
+    await install({ ...library, locality: "Umuahia", district: "Ukwa West", kind: "library", needs_pin_check: true });
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const [match] = await offline("Ukwa library");
+    expect(match?.areaHint).toContain("Pin: Ukwa West, Abia");
+    expect(match?.areaHint).toContain("Umuahia");
+    const resolved = await resolveSearchPins({
+      originQuery: library.name, destinationQuery: "West Gate", originPin: null, destinationPin: null,
+    }, [], new AbortController().signal);
+    expect(resolved.route.originPin).toBeNull();
+    expect(resolved.hint).toContain("Check the location");
   });
 
   it("preserves the previous state and stops paging on cancellation", async () => {

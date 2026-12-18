@@ -31,6 +31,7 @@ class Place:
     source: str
     attribution: str
     district: str = ""
+    needs_pin_check: bool = False
 
 
 @dataclass(frozen=True, slots=True)

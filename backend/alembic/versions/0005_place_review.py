@@ -22,7 +22,8 @@ def upgrade() -> None:
             latitude double precision NOT NULL CHECK (latitude BETWEEN 4 AND 14),
             longitude double precision NOT NULL CHECK (longitude BETWEEN 2.5 AND 15),
             created_at timestamptz NOT NULL DEFAULT now(),
-            status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+            status text NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending','approved','rejected')),
             UNIQUE (device_id, idempotency_key)
         )
     """)

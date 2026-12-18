@@ -69,6 +69,7 @@ async function* statePages(state: string, signal: AbortSignal): AsyncGenerator<D
     const url = resolveApiUrl(`/api/v1/places/offline?${params}`);
     const payload = await requestPlaceJson(url, signal, PAGE_TIMEOUT_MS);
     const places = parseDirectory(payload, state);
+    if (!places.length) throw new Error("No places available for this state");
     const cursor = (payload as { next_cursor?: unknown }).next_cursor;
     if (cursor !== null && (typeof cursor !== "string" || !cursor || seen.has(cursor))) {
       throw new Error("Invalid directory cursor");
