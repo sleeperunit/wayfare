@@ -23,6 +23,7 @@ from wayfare.domain.models import CoordinatePair, TracePoint
 _LOGGER = structlog.get_logger(__name__)
 DEFAULT_SIMPLIFY_DEGREES = 0.000018  # ~2 m at the equator
 TRACE_SIMPLIFY_DEGREES = 0.000009  # ~1 m for rider-traced turns
+TRACE_DEADLINE_SECONDS = 6.5  # Leave headroom within the PWA's 7.5-second preview deadline.
 MAX_WAYPOINT_SNAP_METERS = 25
 _MAX_ACCESS_GAP_METERS = 250  # Display only, never used to snap a pin or save a trace.
 USER_AGENT_HEADER = {"User-Agent": "wayfare-open-transit/0.1 (ODbL-1.0)"}
@@ -81,6 +82,11 @@ async def snap_point_to_road(
     if not isinstance(waypoints, list) or not waypoints:
         return None
     return _bounded_snap(waypoints[0], (longitude, latitude), MAX_WAYPOINT_SNAP_METERS)
+
+
+def trace_request_timeout(point_count: int) -> float:
+    """Reserve time for a second, bearing-free attempt only on multi-stop traces."""
+    return TRACE_DEADLINE_SECONDS if point_count == 2 else 3.5
 
 
 async def fetch_road_route_geometry(

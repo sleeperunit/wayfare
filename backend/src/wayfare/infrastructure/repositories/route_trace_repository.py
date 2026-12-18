@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -14,6 +15,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
+from wayfare.domain.exceptions import InvalidTraceError
 from wayfare.domain.geometry_utils import polyline_length_meters
 from wayfare.domain.models import CoordinatePair
 from wayfare.infrastructure.orm_models import (
@@ -25,7 +27,12 @@ from wayfare.infrastructure.orm_models import (
 from wayfare.infrastructure.repositories.corridor_matching import (
     match_or_create_corridor_by_labels,
 )
-from wayfare.infrastructure.road_router import TRACE_SIMPLIFY_DEGREES, fetch_road_route_geometry
+from wayfare.infrastructure.road_router import (
+    TRACE_DEADLINE_SECONDS,
+    TRACE_SIMPLIFY_DEGREES,
+    fetch_road_route_geometry,
+    trace_request_timeout,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,15 +134,26 @@ async def _resolve_traced_coordinates(
     interior = [(round(lon, 6), round(lat, 6)) for lon, lat in command.waypoints]
     anchored = [origin_point, *interior, destination_point]
     deduped = _dedupe_adjacent_points(anchored)
-    if command.snap_to_roads and command.road_routing_enabled:
-        snapped = await fetch_road_route_geometry(
-            deduped,
-            base_url=command.osrm_base_url,
-            simplify_tolerance=TRACE_SIMPLIFY_DEGREES,
-        )
-        if snapped is not None and len(snapped.coordinates) >= 2:
-            return snapped.coordinates
-    return deduped
+    if not command.snap_to_roads:
+        return deduped
+    if not command.road_routing_enabled:
+        raise InvalidTraceError("Street snapping is unavailable. Save manually or try again later.")
+
+    try:
+        async with asyncio.timeout(TRACE_DEADLINE_SECONDS):
+            snapped = await fetch_road_route_geometry(
+                deduped,
+                base_url=command.osrm_base_url,
+                timeout_seconds=trace_request_timeout(len(deduped)),
+                simplify_tolerance=TRACE_SIMPLIFY_DEGREES,
+            )
+    except TimeoutError as timeout_error:
+        raise InvalidTraceError("Street snapping timed out. Try again.") from timeout_error
+    if snapped is None or len(snapped.coordinates) < len(deduped):
+        raise InvalidTraceError("Could not snap the route to streets. Check the points or retry.")
+    if all(point == snapped.coordinates[0] for point in snapped.coordinates):
+        raise InvalidTraceError("The snapped route must contain at least two distinct points.")
+    return snapped.coordinates
 
 
 def _resolve_endpoint_coord(

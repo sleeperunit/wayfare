@@ -11,6 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from wayfare.domain.models import TimeBucket, TripCondition, VehicleMode
 
+_MAX_TRACE_POINTS = 60
+
 
 class ErrorDetailDTO(BaseModel):
     """Redacted client-safe error structure."""
@@ -258,9 +260,12 @@ class RouteTraceEditRequest(BaseModel):
     snap_to_roads: bool = True
 
     @model_validator(mode="after")
-    def _validate_non_empty_edit(self) -> RouteTraceEditRequest:
+    def _validate_edit(self) -> RouteTraceEditRequest:
         if not self.waypoints and self.destination_coords is None:
             raise ValueError("Provide at least one waypoint or updated destination_coords")
+        # Edits supply the two endpoints separately; previews include them in waypoints.
+        if self.snap_to_roads and len(self.waypoints) + 2 > _MAX_TRACE_POINTS:
+            raise ValueError("Snapped edits cannot exceed the preview point limit")
         return self
 
     @field_validator("origin_coords", "destination_coords")
@@ -291,7 +296,7 @@ class RouteTracePreviewRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    waypoints: list[tuple[float, float]] = Field(min_length=2, max_length=60)
+    waypoints: list[tuple[float, float]] = Field(min_length=2, max_length=_MAX_TRACE_POINTS)
     snap_to_roads: bool = True
     include_road_section: bool = False
 
@@ -312,7 +317,7 @@ class RouteTracePreviewResponse(BaseModel):
     coordinates: list[tuple[float, float]]
     snapped_to_roads: bool
     failure_reason: Literal["no_segment", "no_route"] | None = None
-    unmatched_waypoint: int | None = Field(default=None, ge=0, lt=60)
+    unmatched_waypoint: int | None = Field(default=None, ge=0, lt=_MAX_TRACE_POINTS)
     road_section: list[tuple[float, float]] | None = Field(default=None, min_length=2)
 
 

@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from geoalchemy2.elements import WKTElement
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from wayfare.domain.exceptions import InvalidTraceError
 from wayfare.domain.models import CoordinatePair, SnappedTrace, TracePoint
 from wayfare.infrastructure import pack_snapper, road_router
 from wayfare.infrastructure.orm_models import CorridorRecord, StopZoneRecord
@@ -105,7 +106,7 @@ async def test_should_keep_collinear_stops_and_small_turns_on_bounded_plain_fall
 
 
 @pytest.mark.parametrize("is_far", [False, True])
-async def test_should_agree_on_snapped_or_raw_geometry_for_preview_and_save(
+async def test_should_allow_raw_fallback_only_for_preview_when_road_is_too_far(
     monkeypatch: pytest.MonkeyPatch, is_far: bool
 ) -> None:
     taps = [_ORIGIN, (7.00015, 5.0), _DESTINATION]
@@ -138,13 +139,17 @@ async def test_should_agree_on_snapped_or_raw_geometry_for_preview_and_save(
         )
         monkeypatch.setattr(route_trace_repository, "fetch_road_route_geometry", fetch)
         preview = await _preview(app, taps)
-        saved = await route_trace_repository._resolve_traced_coordinates(_corridor(), command)
+        if is_far:
+            with pytest.raises(InvalidTraceError):
+                await route_trace_repository._resolve_traced_coordinates(_corridor(), command)
+        else:
+            saved = await route_trace_repository._resolve_traced_coordinates(_corridor(), command)
+            assert saved == road
 
     assert preview == {
         "coordinates": [list(pair) for pair in expected],
         "snapped_to_roads": not is_far,
     }
-    assert saved == expected
 
 
 @pytest.mark.parametrize("distance", [25.1, -1.0, "unknown", None])
@@ -229,16 +234,32 @@ async def test_should_preserve_both_pins_and_report_only_confirmed_road_misses(
     assert "bearings" not in request.url.params
 
 
-async def test_should_keep_pins_without_reporting_a_miss_when_the_preview_deadline_expires(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("taps", "request_timeout"),
+    [([_ORIGIN, _DESTINATION], 6.5), ([_ORIGIN, _VIA, _DESTINATION], 3.5)],
+)
+async def test_should_keep_preview_pins_but_reject_saves_when_the_routing_deadline_expires(
+    monkeypatch: pytest.MonkeyPatch, taps: list[CoordinatePair], request_timeout: float
 ) -> None:
-    taps = [_ORIGIN, _VIA, _DESTINATION]
+    command = route_trace_repository.TraceEditCommand(
+        editor_device_id=uuid4(),
+        corridor_slug=None,
+        origin_label="Start",
+        destination_label="End",
+        waypoints=taps[1:-1],
+        destination_coords=taps[-1],
+        snap_to_roads=True,
+        road_routing_enabled=True,
+        osrm_base_url=_OSRM_URL,
+    )
     app = FastAPI()
     app.state.settings = SimpleNamespace(road_routing_enabled=True, osrm_base_url=_OSRM_URL)
     app.include_router(trips.routes_router)
-    monkeypatch.setattr(trips, "_PREVIEW_DEADLINE_SECONDS", 0.0)
+    monkeypatch.setattr(trips, "TRACE_DEADLINE_SECONDS", 0.0)
+    monkeypatch.setattr(route_trace_repository, "TRACE_DEADLINE_SECONDS", 0.0)
 
     async def delayed_route(request: httpx.Request) -> httpx.Response:
+        assert request.extensions["timeout"]["read"] == request_timeout
         await asyncio.sleep(0)
         return _route_response(taps, taps)
 
@@ -246,6 +267,10 @@ async def test_should_keep_pins_without_reporting_a_miss_when_the_preview_deadli
         preview = partial(road_router.preview_road_route, client=provider)
         monkeypatch.setattr(trips, "preview_road_route", preview)
         response = await _preview(app, taps)
+        fetch = partial(road_router.fetch_road_route_geometry, client=provider)
+        monkeypatch.setattr(route_trace_repository, "fetch_road_route_geometry", fetch)
+        with pytest.raises(InvalidTraceError, match="timed out"):
+            await route_trace_repository._resolve_traced_coordinates(_corridor(), command)
 
     assert response == {"coordinates": [list(pin) for pin in taps], "snapped_to_roads": False}
 

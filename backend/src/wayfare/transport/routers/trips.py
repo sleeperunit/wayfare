@@ -24,9 +24,11 @@ from wayfare.infrastructure.repositories.transit_repository import (
     record_trip_submission,
 )
 from wayfare.infrastructure.road_router import (
+    TRACE_DEADLINE_SECONDS,
     TRACE_SIMPLIFY_DEGREES,
     RoadRouteMiss,
     preview_road_route,
+    trace_request_timeout,
 )
 from wayfare.transport.schemas import (
     RouteTraceEditRequest,
@@ -45,8 +47,7 @@ from wayfare.transport.security import (
 )
 
 _LOGGER = structlog.get_logger(__name__)
-# Include multi-stop retries within the PWA's 7.5-second deadline.
-_PREVIEW_DEADLINE_SECONDS = 6.5
+
 
 trips_router = APIRouter(prefix="/api/v1/trips", tags=["trips"])
 routes_router = APIRouter(prefix="/api/v1/routes", tags=["routes"])
@@ -153,12 +154,11 @@ async def preview_traced_route_geometry(
     if not payload.snap_to_roads or not settings.road_routing_enabled:
         return fallback
     try:
-        async with asyncio.timeout(_PREVIEW_DEADLINE_SECONDS):
+        async with asyncio.timeout(TRACE_DEADLINE_SECONDS):
             routed = await preview_road_route(
                 cleaned_waypoints,
                 base_url=str(settings.osrm_base_url),
-                # Only multi-stop traces need time reserved for a second request.
-                timeout_seconds=_PREVIEW_DEADLINE_SECONDS if len(cleaned_waypoints) == 2 else 3.5,
+                timeout_seconds=trace_request_timeout(len(cleaned_waypoints)),
                 simplify_tolerance=TRACE_SIMPLIFY_DEGREES,
                 include_road_section=payload.include_road_section,
             )
@@ -185,7 +185,7 @@ async def edit_traced_route_geometry(
     auth_device: AuthenticatedDevice = Depends(verify_anonymous_device),  # noqa: B008
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> RouteTraceEditResponse:
-    """Save a commuter-traced route line and enqueue update pings to nearby riders."""
+    """Save a manual or road-snapped line. A requested snap must succeed before saving."""
     settings = request.app.state.settings
     async with session.begin():
         corridor, resolved_coords, pinged_count = await apply_traced_corridor_geometry(
@@ -203,8 +203,8 @@ async def edit_traced_route_geometry(
                 osrm_base_url=str(settings.osrm_base_url),
             ),
         )
-    if corridor is None:
-        raise CorridorNotFoundError("Could not match stops for traced route line")
+        if corridor is None:
+            raise CorridorNotFoundError("Could not match stops for traced route line")
     return RouteTraceEditResponse(
         corridor_slug=corridor.slug,
         pack_id=corridor.pack_id,
