@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from datetime import UTC, datetime
 
@@ -9,15 +10,15 @@ import h3
 from geoalchemy2.elements import WKTElement
 from geoalchemy2.shape import to_shape
 from shapely.geometry import LineString, Point
-from sqlalchemy import select
+from sqlalchemy import Select, false, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
 from wayfare.domain.geometry_utils import polyline_length_meters
-from wayfare.domain.models import CoordinatePair, StopZoneNode
-from wayfare.domain.routing_graph import resolve_stop_candidates
+from wayfare.domain.models import CoordinatePair
 from wayfare.infrastructure.orm_models import CorridorRecord, StopZoneRecord
 from wayfare.infrastructure.repositories.custom_stop_repository import (
+    find_stop_zone,
     resolve_or_create_stop_zone,
 )
 from wayfare.infrastructure.road_router import fetch_road_route_geometry
@@ -37,6 +38,7 @@ async def match_or_create_corridor_by_labels(
     origin_coords: CoordinatePair | None = None,
     destination_coords: CoordinatePair | None = None,
     driver_callout: str | None = None,
+    preferred_corridor_slug: str | None = None,
     road_routing_enabled: bool = False,
     osrm_base_url: str = "https://router.project-osrm.org",
 ) -> CorridorRecord | None:
@@ -49,7 +51,7 @@ async def match_or_create_corridor_by_labels(
     if origin_stop is None or dest_stop is None or origin_stop.slug == dest_stop.slug:
         return None
     corridors = await _load_all_corridors(session)
-    existing = _find_corridor_by_stop_slugs(corridors, origin_stop.slug, dest_stop.slug)
+    existing = _find_directed(corridors, origin_stop.slug, dest_stop.slug, preferred_corridor_slug)
     if existing is not None:
         _apply_optional_driver_callout(existing, driver_callout)
         return existing
@@ -67,15 +69,20 @@ async def match_or_create_corridor_by_labels(
     )
 
 
-def _find_corridor_by_stop_slugs(
+def _find_directed(
     corridors: list[CorridorRecord],
     origin_slug: str,
     dest_slug: str,
+    preferred_slug: str | None,
 ) -> CorridorRecord | None:
-    for corridor in corridors:
-        if corridor.origin_stop.slug == origin_slug and corridor.destination_stop.slug == dest_slug:
-            return corridor
-    return None
+    matching = [
+        corridor
+        for corridor in corridors
+        if corridor.origin_stop.slug == origin_slug and corridor.destination_stop.slug == dest_slug
+    ]
+    if not matching:
+        return None
+    return next((route for route in matching if route.slug == preferred_slug), matching[0])
 
 
 def _apply_optional_driver_callout(
@@ -99,17 +106,39 @@ def resolve_stop_pair_by_labels(
     stop_rows: list[StopZoneRecord],
     origin_label: str,
     destination_label: str,
+    *,
+    origin_coords: CoordinatePair | None = None,
+    destination_coords: CoordinatePair | None = None,
 ) -> tuple[StopZoneRecord | None, StopZoneRecord | None]:
-    """Match free-text origin and destination labels against canonical stop zones."""
-    unique_by_slug: dict[str, StopZoneRecord] = {}
-    for row in stop_rows:
-        unique_by_slug.setdefault(row.slug, row)
-    nodes = [_record_to_node(row) for row in stop_rows]
-    origin_matches = resolve_stop_candidates(nodes, origin_label, limit=1)
-    dest_matches = resolve_stop_candidates(nodes, destination_label, limit=1)
-    origin_rec = unique_by_slug.get(origin_matches[0].slug) if origin_matches else None
-    dest_rec = unique_by_slug.get(dest_matches[0].slug) if dest_matches else None
-    return origin_rec, dest_rec
+    """Resolve both labels without creating stops or consulting corridor connectivity."""
+    return (
+        find_stop_zone(stop_rows, origin_label, origin_coords),
+        find_stop_zone(stop_rows, destination_label, destination_coords),
+    )
+
+
+def select_corridors_by_labels(
+    stop_rows: list[StopZoneRecord],
+    origin_label: str,
+    destination_label: str,
+    *,
+    origin_coords: CoordinatePair | None = None,
+    destination_coords: CoordinatePair | None = None,
+) -> Select[CorridorRecord]:
+    """Restrict fare and trace queries to the exact directed pair, including pack copies."""
+    origin, destination = resolve_stop_pair_by_labels(
+        stop_rows,
+        origin_label,
+        destination_label,
+        origin_coords=origin_coords,
+        destination_coords=destination_coords,
+    )
+    if origin is None or destination is None or origin.slug == destination.slug:
+        return select(CorridorRecord).where(false())
+    return select(CorridorRecord).where(
+        CorridorRecord.origin_stop.has(StopZoneRecord.slug == origin.slug),
+        CorridorRecord.destination_stop.has(StopZoneRecord.slug == destination.slug),
+    )
 
 
 async def _create_crowdsourced_corridor(
@@ -287,19 +316,6 @@ async def _ensure_stop_in_pack(
     return cloned
 
 
-def _record_to_node(stop: StopZoneRecord) -> StopZoneNode:
-    lon_val, lat_val = _point_coords(stop)
-    return StopZoneNode(
-        slug=stop.slug,
-        name=stop.name,
-        aliases=tuple(stop.aliases),
-        latitude=lat_val,
-        longitude=lon_val,
-        boarding_hint=stop.boarding_hint,
-        pack_id=stop.pack_id,
-    )
-
-
 def _point_coords(stop: StopZoneRecord) -> tuple[float, float]:
     shape = to_shape(stop.centroid)
     assert isinstance(shape, Point)
@@ -309,4 +325,9 @@ def _point_coords(stop: StopZoneRecord) -> tuple[float, float]:
 def _build_corridor_slug(origin_slug: str, dest_slug: str) -> str:
     raw = f"user-{origin_slug}-to-{dest_slug}"
     cleaned = re.sub(r"[^a-z0-9-]+", "-", raw.lower()).strip("-")
-    return cleaned[:92]
+    if len(cleaned) <= 96 and "-to-" not in origin_slug and "-to-" not in dest_slug:
+        return cleaned
+    # Truncating the destination can discard the only difference between two pinned stops.
+    endpoints = f"{origin_slug}\0{dest_slug}".encode()
+    digest = hashlib.blake2s(endpoints, digest_size=10).hexdigest()
+    return f"{cleaned[:75].rstrip('-')}-{digest}"

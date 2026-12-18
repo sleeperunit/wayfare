@@ -64,20 +64,23 @@ def resolve_stop_candidates(
     query_text: str,
     limit: int = 3,
 ) -> list[StopZoneNode]:
-    """Match a commuter place query against landmark slugs, names, and aliases."""
+    """Resolve at most one stop; a result limit must never hide ambiguity."""
     normalized = _normalize_place_text(query_text)
-    if not normalized:
+    if not normalized or limit < 1:
         return []
-    unique_stops = list(merge_stops_by_slug(stops).values())
-    scored = [(_score_stop_match(stop, normalized), stop) for stop in unique_stops]
-    valid = [pair for pair in scored if pair[0] > 0]
-    if not valid:
-        return []
-    valid.sort(key=lambda pair: (-pair[0], pair[1].name))
-    top_score = valid[0][0]
-    min_allowed_score = 90 if top_score >= 90 else max(1, top_score - 15)
-    filtered = [pair[1] for pair in valid if pair[0] >= min_allowed_score]
-    return filtered[:limit]
+    by_slug = merge_stops_by_slug(stops)
+    # Slugs are identifiers, not extra aliases made by removing their punctuation.
+    identified = by_slug.get(query_text.strip().lower())
+    if identified is not None:
+        return [identified]
+    matches = [stop for stop in by_slug.values() if _normalize_place_text(stop.name) == normalized]
+    if not matches:
+        matches = [
+            stop
+            for stop in by_slug.values()
+            if any(_normalize_place_text(alias) == normalized for alias in stop.aliases)
+        ]
+    return matches if len(matches) == 1 else []
 
 
 def find_itineraries(
@@ -109,33 +112,6 @@ def find_itineraries(
 
 def _normalize_place_text(raw_text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", raw_text.lower()).strip()
-
-
-def _score_stop_match(stop: StopZoneNode, normalized_query: str) -> int:
-    candidates = [
-        _normalize_place_text(stop.slug),
-        _normalize_place_text(stop.name),
-        *(_normalize_place_text(alias) for alias in stop.aliases),
-    ]
-    return max((_score_single_candidate(cand, normalized_query) for cand in candidates), default=0)
-
-
-def _score_single_candidate(candidate: str, normalized_query: str) -> int:
-    if not candidate:
-        return 0
-    if candidate == normalized_query:
-        return 100
-    if candidate.startswith(f"{normalized_query} "):
-        return 84
-    candidate_tokens = set(candidate.split())
-    query_tokens = [tok for tok in normalized_query.split() if len(tok) >= 2]
-    if query_tokens and all(tok in candidate_tokens for tok in query_tokens):
-        return 74 if len(query_tokens) >= 2 else 68
-    if any(word.startswith(normalized_query) for word in candidate_tokens):
-        return 52
-    if len(normalized_query) >= 4 and normalized_query in candidate:
-        return 40
-    return 0
 
 
 def _build_strategies() -> tuple[_StrategyProfile, ...]:

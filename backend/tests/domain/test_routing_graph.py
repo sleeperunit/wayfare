@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
+
+import pytest
 
 from wayfare.domain.models import CorridorEdge, StopZoneNode, VehicleMode
 from wayfare.domain.routing_graph import find_itineraries, resolve_stop_candidates
@@ -102,12 +105,11 @@ def test_should_route_nationwide_with_direct_first_and_clean_disambiguation() ->
     stops, corridors = _load_all_pack_graph()
 
     # Act
-    lagos_urban = find_itineraries(stops, corridors, "oshodi", "lekki")
+    lagos_urban = find_itineraries(stops, corridors, "oshodi", "ajah")
     abuja_urban = find_itineraries(stops, corridors, "berger abuja", "gwagwalada")
-    interstate = find_itineraries(stops, corridors, "lagos", "abuja")
-    lagos_to_ph = find_itineraries(stops, corridors, "lagos", "port harcourt")
-    far_north = find_itineraries(stops, corridors, "sokoto", "maiduguri")
-    abuja_matches = resolve_stop_candidates(stops, "abuja", limit=5)
+    interstate = find_itineraries(stops, corridors, "oshodi", "berger abuja")
+    lagos_to_ph = find_itineraries(stops, corridors, "oshodi", "waterlines")
+    far_north = find_itineraries(stops, corridors, "sabon gari kano", "maiduguri-kano-park")
 
     # Assert
     assert lagos_urban and lagos_urban[0].transfer_count == 0
@@ -117,7 +119,42 @@ def test_should_route_nationwide_with_direct_first_and_clean_disambiguation() ->
     assert lagos_to_ph and lagos_to_ph[0].transfer_count == 0
     assert lagos_to_ph[0].legs[0].destination_name == "Waterlines Junction"
     assert far_north and far_north[0].transfer_count == 0
-    assert all(candidate.slug != "choba-uniport" for candidate in abuja_matches)
+    assert lagos_urban[0].legs[0].destination_name == "Ajah Roundabout (Lagos)"
+
+
+@pytest.mark.parametrize(
+    "query", ["Lagos", "Abuja", "Port Harcourt", "Lekki", "Oshod", "lagos oshodi"]
+)
+def test_should_reject_removed_city_aliases_partial_names_and_rewritten_slugs(query: str) -> None:
+    stops, corridors = _load_all_pack_graph()
+
+    assert resolve_stop_candidates(stops, query, limit=1) == []
+    assert find_itineraries(stops, corridors, query, "waterlines") == []
+    assert find_itineraries(stops, corridors, "oshodi", query) == []
+
+
+def test_should_reject_ambiguous_names_and_aliases_before_route_optimization() -> None:
+    stops, corridors = _load_all_pack_graph()
+    original = next(stop for stop in stops if stop.slug == "lagos-oshodi")
+    duplicate = replace(original, slug="other-interchange", latitude=8.0)
+    stops.append(duplicate)
+
+    for query in (original.name, "oshodi"):
+        assert resolve_stop_candidates(stops, query, limit=1) == []
+        assert find_itineraries(stops, corridors, query, "ajah") == []
+        assert find_itineraries(stops, corridors, "ajah", query) == []
+    assert resolve_stop_candidates(stops, original.slug) == [original]
+    assert find_itineraries(stops, corridors, original.slug, "ajah")
+
+
+def test_should_prefer_unique_normalized_name_over_another_stops_alias() -> None:
+    stops, _ = _load_all_pack_graph()
+    original = next(stop for stop in stops if stop.slug == "lagos-oshodi")
+    named = replace(original, slug="other-interchange", name="Oshodi Terminal", aliases=())
+
+    assert resolve_stop_candidates([original, named], "  OSHODI / terminal ") == [named]
+    assert resolve_stop_candidates([original, named], "oshodi") == [original]
+    assert resolve_stop_candidates(stops, "water lines")[0].slug == "waterlines"
 
 
 def test_should_not_reference_return_geometry_when_only_a_reverse_estimate_exists() -> None:

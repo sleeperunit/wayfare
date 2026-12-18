@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from functools import partial
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import httpx
@@ -224,12 +224,11 @@ async def test_should_keep_community_geometry_protected_after_confirmation(
     corridor = _corridor()
     corridor.verification_status = status
     session = AsyncMock(spec=AsyncSession)
-    session.scalars.return_value = Mock()
-    session.scalars.return_value.all.return_value = [corridor]
+
     session.scalar.return_value = None
     trace = SnappedTrace(corridor.slug, (_ORIGIN, _VIA, _DESTINATION), 1.0, 0.0, ())
 
-    await transit_repository._resolve_and_bump_corridor(session, trace, uuid4())
+    await transit_repository._resolve_and_bump_corridor(session, trace, uuid4(), [corridor])
 
     assert corridor.confirmation_count == 3
     assert corridor.verification_status == expected

@@ -51,7 +51,7 @@ async def test_should_report_ready_and_serve_etag_packs_geojson_and_gtfs(
 
     lagos_route_response = await api_client.get(
         "/api/v1/routes/search",
-        params={"origin": "oshodi", "destination": "lekki"},
+        params={"origin": "oshodi", "destination": "ajah"},
     )
 
     # Assert
@@ -392,10 +392,10 @@ async def _ask_rumuokoro_waterlines(
             "pack_id": "ng-rivers-ph",
             "origin_label": "Rumuokoro Junction",
             "destination_label": "Waterlines Junction",
-            "origin_latitude": 4.8669,
-            "origin_longitude": 6.9998,
-            "destination_latitude": 4.8118,
-            "destination_longitude": 7.0056,
+            "origin_latitude": 4.86705,
+            "origin_longitude": 6.9985,
+            "destination_latitude": 4.815535,
+            "destination_longitude": 7.009962,
             "target_zone_slugs": ["rumuokoro", "waterlines"],
         },
     )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -9,8 +10,8 @@ from uuid import UUID
 import h3
 from geoalchemy2.elements import WKTElement
 from geoalchemy2.shape import to_shape
-from shapely.geometry import LineString, Point
-from sqlalchemy import func, select
+from shapely.geometry import LineString
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
@@ -39,7 +40,9 @@ from wayfare.infrastructure.orm_models import (
 )
 from wayfare.infrastructure.repositories.corridor_matching import (
     match_or_create_corridor_by_labels,
+    select_corridors_by_labels,
 )
+from wayfare.infrastructure.repositories.custom_stop_repository import to_stop_node
 from wayfare.infrastructure.road_router import snap_trace_to_roads
 
 
@@ -91,7 +94,7 @@ async def load_routing_inputs(
         corridors_stmt = corridors_stmt.where(CorridorRecord.pack_id == pack_id)
     stop_rows = (await session.scalars(stops_stmt)).all()
     corridor_rows = (await session.scalars(corridors_stmt)).all()
-    stop_nodes = [_to_stop_node(stop) for stop in stop_rows]
+    stop_nodes = [to_stop_node(stop) for stop in stop_rows]
     corridor_edges = [_to_corridor_edge(corridor) for corridor in corridor_rows]
     geometries = [_to_corridor_geometry(corridor) for corridor in corridor_rows]
     return stop_nodes, corridor_edges, geometries
@@ -177,16 +180,28 @@ async def compute_corridor_fare_summary(
     *,
     origin_label: str,
     destination_label: str,
+    origin_coords: CoordinatePair | None = None,
+    destination_coords: CoordinatePair | None = None,
     currency_code: str = "NGN",
 ) -> FareSummary:
-    """Compute outlier-resistant FareSummary from matching trip logs and seeded bands."""
+    """Summarize recent fares for one resolved directed pair, independent of label spelling."""
+    stop_rows = list((await session.scalars(select(StopZoneRecord))).all())
+    corridors = select_corridors_by_labels(
+        stop_rows,
+        origin_label,
+        destination_label,
+        origin_coords=origin_coords,
+        destination_coords=destination_coords,
+    )
     cutoff_time = datetime.now(UTC) - timedelta(days=45)
     trips_stmt = (
         select(TripSubmissionRecord)
         .where(
             TripSubmissionRecord.created_at >= cutoff_time,
-            func.lower(TripSubmissionRecord.origin_label).contains(origin_label.lower()),
-            func.lower(TripSubmissionRecord.destination_label).contains(destination_label.lower()),
+            TripSubmissionRecord.corridor_id.in_(
+                corridors.with_only_columns(CorridorRecord.corridor_id)
+            ),
+            TripSubmissionRecord.currency_code == currency_code,
         )
         .limit(100)
     )
@@ -212,10 +227,20 @@ async def _process_optional_trace(
     if len(command.trace_points) < 2:
         corridor = await _match_corridor_for_command(session, command)
         return None, corridor
-    stop_nodes, _, geometries = await load_routing_inputs(session)
+    stop_rows = list((await session.scalars(select(StopZoneRecord))).all())
+    matching = select_corridors_by_labels(
+        stop_rows,
+        command.origin_label,
+        command.destination_label,
+        origin_coords=command.origin_coords,
+        destination_coords=command.destination_coords,
+    )
+    corridors = (await session.scalars(matching)).all()
+    geometries = [_to_corridor_geometry(record) for record in corridors]
+    stop_nodes = [to_stop_node(row) for row in stop_rows]
     cleaned = sanitize_and_trim_trace(command.trace_points, stop_nodes)
     snapped = LocalCorridorMatcher().match_trace(cleaned.points, geometries)
-    corridor = await _resolve_and_bump_corridor(session, snapped, command.device_id)
+    corridor = await _resolve_and_bump_corridor(session, snapped, command.device_id, corridors)
     if snapped.matched_corridor_slug is None and command.road_routing_enabled:
         road_coords = await snap_trace_to_roads(cleaned.points, base_url=command.osrm_base_url)
         if road_coords and len(road_coords) >= 2:
@@ -248,8 +273,8 @@ async def _resolve_and_bump_corridor(
     session: AsyncSession,
     snapped: SnappedTrace,
     device_id: UUID,
+    corridors: Sequence[CorridorRecord],
 ) -> CorridorRecord | None:
-    corridors = (await session.scalars(select(CorridorRecord))).all()
     candidates = [_to_dedup_candidate(corridor) for corridor in corridors]
     decision = match_or_merge_corridor(snapped, candidates)
     target_slug = decision.matched_corridor_slug or snapped.matched_corridor_slug
@@ -310,20 +335,6 @@ async def _refresh_corridor_stats(
         if corridor.verification_status == "seeded":
             corridor.verification_status = "crowdsourced"
     corridor.updated_at = datetime.now(UTC)
-
-
-def _to_stop_node(stop: StopZoneRecord) -> StopZoneNode:
-    point_shape = to_shape(stop.centroid)
-    assert isinstance(point_shape, Point)
-    return StopZoneNode(
-        slug=stop.slug,
-        name=stop.name,
-        aliases=tuple(stop.aliases),
-        latitude=point_shape.y,
-        longitude=point_shape.x,
-        boarding_hint=stop.boarding_hint,
-        pack_id=stop.pack_id,
-    )
 
 
 def _to_corridor_edge(corridor: CorridorRecord) -> CorridorEdge:

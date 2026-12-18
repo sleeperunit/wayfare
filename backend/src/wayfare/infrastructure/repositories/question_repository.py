@@ -68,12 +68,14 @@ async def create_fare_question_with_dispatches(
     existing = await _find_question_by_idempotency(session, command.idempotency_key)
     if existing is not None:
         return existing, len(existing.dispatches), True
-    await _ensure_question_stops_persisted(session, command)
+    stop_slugs = await _ensure_question_stops_persisted(session, command)
     anchor_time = reference_time or datetime.now(UTC)
     target_cells = sorted(
         expand_target_h3_cells(*command.origin_coords, *command.destination_coords)
     )
     question = _build_question_row(command, target_cells, anchor_time)
+    # Replies can arrive after another stop with the same display name is added.
+    question.analysis_json = {"origin_slug": stop_slugs[0], "destination_slug": stop_slugs[1]}
     session.add(question)
     await session.flush()
     dispatched_count = await _fan_out_question_surveys(
@@ -143,11 +145,16 @@ async def sync_question_fare_to_corridor(
     """Propagate community Q&A fare answers onto the matching transit corridor."""
     if summary.sample_count < 1 or summary.median_fare <= 0:
         return
+    context = question.analysis_json or {}
+    origin = context.get("origin_slug", question.origin_label)
+    destination = context.get("destination_slug", question.destination_label)
+    if not isinstance(origin, str) or not isinstance(destination, str):
+        return
     dominant_mode = next(iter(summary.mode_medians.keys()), VehicleMode.BUS.value)
     corridor = await match_or_create_corridor_by_labels(
         session,
-        origin_label=question.origin_label,
-        destination_label=question.destination_label,
+        origin_label=origin,
+        destination_label=destination,
         vehicle_mode=dominant_mode,
         fare_amount=summary.median_fare,
     )
@@ -187,16 +194,17 @@ async def finalize_ready_questions(
 async def _ensure_question_stops_persisted(
     session: AsyncSession,
     command: QuestionCreateCommand,
-) -> None:
+) -> tuple[str | None, str | None]:
     stop_rows = list((await session.scalars(select(StopZoneRecord))).all())
-    if not stop_rows:
-        return
     origin_lon_lat = (command.origin_coords[1], command.origin_coords[0])
     destination_lon_lat = (command.destination_coords[1], command.destination_coords[0])
-    await resolve_or_create_stop_zone(session, stop_rows, command.origin_label, origin_lon_lat)
-    await resolve_or_create_stop_zone(
+    origin = await resolve_or_create_stop_zone(
+        session, stop_rows, command.origin_label, origin_lon_lat
+    )
+    destination = await resolve_or_create_stop_zone(
         session, stop_rows, command.destination_label, destination_lon_lat
     )
+    return (origin.slug if origin else None, destination.slug if destination else None)
 
 
 def _build_question_row(
@@ -311,7 +319,7 @@ def _apply_analyzed_summary(
         condition_entry.value for condition_entry in summary.dominant_conditions
     ]
     summary_dict["landmark_tips"] = list(summary.landmark_tips)
-    question.analysis_json = summary_dict
+    question.analysis_json = {**(question.analysis_json or {}), **summary_dict}
     question.status = QuestionStatus.ANALYZED.value
     question.asker_notified_at = anchor_time
 

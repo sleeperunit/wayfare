@@ -5,7 +5,11 @@ from __future__ import annotations
 import httpx
 from fastapi import FastAPI
 
-from tests.integration.signing_helper import register_test_device, signed_request
+from tests.integration.signing_helper import (
+    DeviceSignerIdentity,
+    register_test_device,
+    signed_request,
+)
 
 
 async def test_should_reject_self_reply_expose_mine_and_sync_custom_stop_question_fare(
@@ -73,6 +77,41 @@ async def test_should_reject_self_reply_expose_mine_and_sync_custom_stop_questio
     assert itineraries[0]["total_fare_max"] >= 2800
 
 
+async def test_should_keep_cached_fares_and_replies_on_the_selected_same_name_pin(
+    runtime_bundle: tuple[httpx.AsyncClient, FastAPI, list[tuple[str, bytes]]],
+) -> None:
+    api_client, _, _ = runtime_bundle
+    asker = await register_test_device(api_client, "https://push.example.test/active/pin-asker")
+    helper = await register_test_device(api_client, "https://push.example.test/active/pin-helper")
+    first_slug = await _report_pinned_trip(api_client, asker, 6.74, 500)
+    second_slug = await _report_pinned_trip(api_client, asker, 6.76, 1500)
+    assert first_slug != second_slug
+
+    question = await signed_request(
+        api_client,
+        asker,
+        "POST",
+        "/api/v1/questions",
+        {"pack_id": "ng-nationwide", **_pinned_endpoints(6.76)},
+    )
+    assert question.status_code == 201
+    assert question.json()["analysis"] is None
+    assert question.json()["cached_summary"]["sample_count"] == 1
+    assert question.json()["cached_summary"]["median_fare"] == 1500
+    reply = await signed_request(
+        api_client,
+        helper,
+        "POST",
+        f"/api/v1/questions/{question.json()['question_id']}/reply",
+        {"fare_amount": 1700, "vehicle_mode": "bus"},
+    )
+    assert reply.status_code == 201
+    bundle = await api_client.get("/api/v1/packs/ng-nationwide/bundle")
+    fares = {route["slug"]: route["peak_fare_min"] for route in bundle.json()["corridors"]}
+    assert fares[first_slug] == 500
+    assert fares[second_slug] == 1700
+
+
 async def test_should_persist_custom_stop_trace_edit_and_optional_driver_callout(
     runtime_bundle: tuple[httpx.AsyncClient, FastAPI, list[tuple[str, bytes]]],
 ) -> None:
@@ -122,8 +161,8 @@ async def test_should_persist_custom_stop_trace_edit_and_optional_driver_callout
     # Assert
     assert trace_resp.status_code == 200
     trace_body = trace_resp.json()
-    assert trace_body["origin_slug"] == "user-stop-ahoada-market"
-    assert trace_body["destination_slug"] == "user-stop-omoku-park"
+    assert trace_body["origin_slug"] == "user-stop-ahoada-market-5083000-6649000"
+    assert trace_body["destination_slug"] == "user-stop-omoku-park-5343500-6656500"
     assert len(trace_body["coordinates"]) == 4
     assert trip_resp.status_code == 201
     nationwide_bundle = bundle_resp.json()
@@ -140,7 +179,7 @@ async def test_should_persist_custom_stop_trace_edit_and_optional_driver_callout
     assert primary_itinerary["transfer_count"] == 0
     assert primary_itinerary["legs"][0]["callout_label"] == "Drop at Omoku Roundabout"
 
-    # Relocate destination pin with zero intermediate waypoints
+    # The old corridor slug must not override a different same-name destination pin.
     relocate_resp = await signed_request(
         api_client,
         editor,
@@ -158,3 +197,43 @@ async def test_should_persist_custom_stop_trace_edit_and_optional_driver_callout
     )
     assert relocate_resp.status_code == 200
     assert relocate_resp.json()["coordinates"][-1] == [6.6625, 5.3512]
+    assert relocate_resp.json()["destination_slug"] == "user-stop-omoku-park-5351200-6662500"
+    assert relocate_resp.json()["corridor_slug"] != trace_body["corridor_slug"]
+    ambiguous = await api_client.get(
+        "/api/v1/routes/search", params={"origin": "Ahoada Market", "destination": "Omoku Park"}
+    )
+    assert ambiguous.json()["itineraries"] == []
+    original = await api_client.get(
+        "/api/v1/routes/search",
+        params={"origin": trace_body["origin_slug"], "destination": trace_body["destination_slug"]},
+    )
+    assert (
+        original.json()["itineraries"][0]["legs"][0]["corridor_slug"] == trace_body["corridor_slug"]
+    )
+
+
+async def _report_pinned_trip(
+    api_client: httpx.AsyncClient, device: DeviceSignerIdentity, longitude: float, fare: int
+) -> str:
+    trip = await signed_request(
+        api_client,
+        device,
+        "POST",
+        "/api/v1/trips",
+        {"vehicle_mode": "bus", "fare_amount": fare, **_pinned_endpoints(longitude)},
+    )
+    assert trip.status_code == 201
+    slug = trip.json()["matched_corridor_slug"]
+    assert isinstance(slug, str) and len(slug) <= 96
+    return slug
+
+
+def _pinned_endpoints(longitude: float) -> dict[str, object]:
+    return {
+        "origin_label": "Community Market Interchange North Entrance Boarding Point",
+        "origin_latitude": 5.08,
+        "origin_longitude": 6.7,
+        "destination_label": "Central Community Park Passenger Loading Bay East",
+        "destination_latitude": 5.1,
+        "destination_longitude": longitude,
+    }

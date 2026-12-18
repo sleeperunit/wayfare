@@ -14,7 +14,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
-from wayfare.domain.geometry_utils import haversine_meters, polyline_length_meters
+from wayfare.domain.geometry_utils import polyline_length_meters
 from wayfare.domain.models import CoordinatePair, VehicleMode
 from wayfare.infrastructure.orm_models import (
     AnonymousDeviceRecord,
@@ -24,9 +24,6 @@ from wayfare.infrastructure.orm_models import (
 )
 from wayfare.infrastructure.repositories.corridor_matching import (
     match_or_create_corridor_by_labels,
-)
-from wayfare.infrastructure.repositories.custom_stop_repository import (
-    resolve_or_create_stop_zone,
 )
 from wayfare.infrastructure.road_router import TRACE_SIMPLIFY_DEGREES, fetch_road_route_geometry
 
@@ -103,23 +100,9 @@ async def _resolve_target_corridor(
     session: AsyncSession,
     command: TraceEditCommand,
 ) -> CorridorRecord | None:
-    stop_rows = list((await session.scalars(select(StopZoneRecord))).all())
-    origin_stop = await resolve_or_create_stop_zone(
-        session, stop_rows, command.origin_label, command.origin_coords
-    )
-    destination_stop = await resolve_or_create_stop_zone(
-        session, stop_rows, command.destination_label, command.destination_coords
-    )
-    if command.corridor_slug and origin_stop is not None and destination_stop is not None:
-        found = await _find_corridor_by_slug(session, command.corridor_slug)
-        if (
-            found is not None
-            and found.origin_stop.slug == origin_stop.slug
-            and found.destination_stop.slug == destination_stop.slug
-        ):
-            return found
     return await match_or_create_corridor_by_labels(
         session,
+        preferred_corridor_slug=command.corridor_slug,
         origin_label=command.origin_label,
         destination_label=command.destination_label,
         vehicle_mode=VehicleMode.BUS.value,
@@ -132,21 +115,6 @@ async def _resolve_target_corridor(
     )
 
 
-async def _find_corridor_by_slug(
-    session: AsyncSession,
-    corridor_slug: str,
-) -> CorridorRecord | None:
-    stmt = (
-        select(CorridorRecord)
-        .where(CorridorRecord.slug == corridor_slug)
-        .options(
-            joinedload(CorridorRecord.origin_stop),
-            joinedload(CorridorRecord.destination_stop),
-        )
-    )
-    return await session.scalar(stmt)
-
-
 async def _resolve_traced_coordinates(
     corridor: CorridorRecord,
     command: TraceEditCommand,
@@ -155,7 +123,7 @@ async def _resolve_traced_coordinates(
     destination_point = _resolve_endpoint_coord(
         command.destination_coords, corridor.destination_stop
     )
-    _relocate_custom_stop_if_moved(corridor.destination_stop, command.destination_coords)
+
     interior = [(round(lon, 6), round(lat, 6)) for lon, lat in command.waypoints]
     anchored = [origin_point, *interior, destination_point]
     deduped = _dedupe_adjacent_points(anchored)
@@ -177,21 +145,6 @@ def _resolve_endpoint_coord(
     if override_coord is not None:
         return round(float(override_coord[0]), 6), round(float(override_coord[1]), 6)
     return _stop_lon_lat(fallback_stop)
-
-
-def _relocate_custom_stop_if_moved(
-    stop_record: StopZoneRecord,
-    updated_coord: CoordinatePair | None,
-) -> None:
-    if updated_coord is None or not stop_record.slug.startswith("user-stop-"):
-        return
-    lon_coord = round(float(updated_coord[0]), 6)
-    lat_coord = round(float(updated_coord[1]), 6)
-    current_lon, current_lat = _stop_lon_lat(stop_record)
-    if haversine_meters(current_lat, current_lon, lat_coord, lon_coord) <= 10.0:
-        return
-    stop_record.centroid = WKTElement(f"POINT({lon_coord} {lat_coord})", srid=4326)
-    stop_record.h3_cell_res8 = h3.latlng_to_cell(lat_coord, lon_coord, 8)
 
 
 def _update_corridor_geometry(

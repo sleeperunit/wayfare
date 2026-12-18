@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 
 import h3
@@ -16,7 +17,8 @@ from wayfare.domain.routing_graph import resolve_stop_candidates
 from wayfare.infrastructure.orm_models import StopZoneRecord
 
 DEFAULT_CUSTOM_PACK_ID = "ng-nationwide"
-MAX_SEEDED_SNAP_METERS = 2_200.0
+MAX_STOP_OFFSET_METERS = 25.0
+_MICRODEGREES = 1_000_000
 
 
 async def resolve_or_create_stop_zone(
@@ -39,7 +41,7 @@ async def resolve_or_create_stop_zone(
     cleaned_label = label.strip()
     if not cleaned_label or not stop_rows:
         return None
-    matched = _match_existing_stop(stop_rows, cleaned_label, coordinates)
+    matched = find_stop_zone(stop_rows, cleaned_label, coordinates)
     if matched is not None:
         return matched
     if coordinates is None:
@@ -47,39 +49,41 @@ async def resolve_or_create_stop_zone(
     return await _persist_custom_stop(session, stop_rows, cleaned_label, coordinates)
 
 
-def _match_existing_stop(
+def find_stop_zone(
     stop_rows: list[StopZoneRecord],
-    cleaned_label: str,
-    coordinates: CoordinatePair | None,
+    label: str,
+    coordinates: CoordinatePair | None = None,
 ) -> StopZoneRecord | None:
+    """Resolve an exact stop identity within the supplied (longitude, latitude) pin radius."""
     by_slug: dict[str, StopZoneRecord] = {}
     nodes: list[StopZoneNode] = []
     for record in stop_rows:
+        node = to_stop_node(record)
+        if coordinates is not None and not _within_pin(coordinates, node.longitude, node.latitude):
+            continue
         by_slug.setdefault(record.slug, record)
-        lon_coord, lat_coord = _extract_lon_lat(record)
-        nodes.append(
-            StopZoneNode(
-                slug=record.slug,
-                name=record.name,
-                aliases=tuple(record.aliases),
-                latitude=lat_coord,
-                longitude=lon_coord,
-                boarding_hint=record.boarding_hint,
-                pack_id=record.pack_id,
-            )
-        )
-    candidates = resolve_stop_candidates(nodes, cleaned_label, limit=1)
-    if not candidates:
-        return None
-    candidate = by_slug.get(candidates[0].slug)
-    if candidate is None or coordinates is None:
-        return candidate
-    cand_lon, cand_lat = _extract_lon_lat(candidate)
-    offset_meters = haversine_meters(coordinates[1], coordinates[0], cand_lat, cand_lon)
-    is_exact_name = candidate.name.strip().lower() == cleaned_label.lower()
-    if is_exact_name or offset_meters <= MAX_SEEDED_SNAP_METERS:
-        return candidate
-    return None
+        nodes.append(node)
+    candidates = resolve_stop_candidates(nodes, label)
+    return by_slug[candidates[0].slug] if candidates else None
+
+
+def to_stop_node(record: StopZoneRecord) -> StopZoneNode:
+    """Project a stored stop into the shared route and label resolution model."""
+    longitude, latitude = _extract_lon_lat(record)
+    return StopZoneNode(
+        slug=record.slug,
+        name=record.name,
+        aliases=tuple(record.aliases),
+        latitude=latitude,
+        longitude=longitude,
+        boarding_hint=record.boarding_hint,
+        pack_id=record.pack_id,
+    )
+
+
+def _within_pin(coordinates: CoordinatePair, longitude: float, latitude: float) -> bool:
+    offset = haversine_meters(coordinates[1], coordinates[0], latitude, longitude)
+    return offset <= MAX_STOP_OFFSET_METERS
 
 
 async def _persist_custom_stop(
@@ -87,19 +91,23 @@ async def _persist_custom_stop(
     stop_rows: list[StopZoneRecord],
     cleaned_label: str,
     coordinates: CoordinatePair,
-) -> StopZoneRecord:
+) -> StopZoneRecord | None:
     pack_ids = {record.pack_id for record in stop_rows}
     target_pack_id = (
         DEFAULT_CUSTOM_PACK_ID
         if DEFAULT_CUSTOM_PACK_ID in pack_ids
         else (stop_rows[0].pack_id if stop_rows else DEFAULT_CUSTOM_PACK_ID)
     )
-    slug = _build_custom_stop_slug(cleaned_label)
-    for existing in stop_rows:
-        if existing.pack_id == target_pack_id and existing.slug == slug:
-            return existing
-    lon_coord = round(float(coordinates[0]), 6)
-    lat_coord = round(float(coordinates[1]), 6)
+    lon_units, lat_units = _microdegrees(coordinates[0]), _microdegrees(coordinates[1])
+    slug = _build_custom_stop_slug(cleaned_label, lat_units, lon_units)
+    existing = next((record for record in stop_rows if record.slug == slug), None)
+    if existing is not None:
+        # A truncated prefix alone is not proof that two labels identify the same place.
+        if existing.name.casefold() != cleaned_label.casefold():
+            return None
+        return existing if _within_pin(coordinates, *_extract_lon_lat(existing)) else None
+    lon_coord = lon_units / _MICRODEGREES
+    lat_coord = lat_units / _MICRODEGREES
     created = StopZoneRecord(
         pack_id=target_pack_id,
         slug=slug,
@@ -117,9 +125,15 @@ async def _persist_custom_stop(
     return created
 
 
-def _build_custom_stop_slug(cleaned_label: str) -> str:
-    slug_tail = re.sub(r"[^a-z0-9]+", "-", cleaned_label.lower()).strip("-")[:48]
-    return f"user-stop-{slug_tail or 'place'}"
+def _microdegrees(degrees: float) -> int:
+    # JavaScript Math.round breaks half ties towards positive infinity, not to even.
+    return math.floor(degrees * _MICRODEGREES + 0.5)
+
+
+def _build_custom_stop_slug(cleaned_label: str, lat_units: int, lon_units: int) -> str:
+    # Leave room in VARCHAR(64) for both signed microdegree coordinates.
+    slug_tail = re.sub(r"[^a-z0-9]+", "-", cleaned_label.lower()).strip("-")[:32]
+    return f"user-stop-{slug_tail or 'place'}-{lat_units}-{lon_units}"
 
 
 def _extract_lon_lat(stop: StopZoneRecord) -> CoordinatePair:

@@ -63,6 +63,8 @@ async def ask_fare_question(
             session,
             origin_label=payload.origin_label,
             destination_label=payload.destination_label,
+            origin_coords=(payload.origin_longitude, payload.origin_latitude),
+            destination_coords=(payload.destination_longitude, payload.destination_latitude),
         )
         question, dispatched_count, is_duplicate = await create_fare_question_with_dispatches(
             session,
@@ -164,7 +166,7 @@ def _question_to_status_dto(question: FareQuestionRecord) -> QuestionStatusRespo
 
 
 def _parse_analysis_dto(analysis_json: dict[str, object] | None) -> FareSummaryDTO | None:
-    if analysis_json is None:
+    if analysis_json is None or "sample_count" not in analysis_json:
         return None
     return FareSummaryDTO.model_validate(analysis_json)
 
