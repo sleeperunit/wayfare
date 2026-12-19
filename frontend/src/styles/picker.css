@@ -215,6 +215,25 @@
   }
 }
 
+@media (max-width: 410px) {
+  .picker-trigger.is-compact {
+    padding-inline: 0.34rem;
+    min-block-size: 34px;
+    gap: 0.12rem;
+  }
+  .picker-trigger.is-compact .picker-dot {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
+  .picker-trigger.is-compact .picker-value {
+    display: none;
+  }
+  .picker-trigger.is-compact::before {
+    content: "Area";
+  }
+}
+
 @media (pointer: coarse) {
   .picker-menu .picker-filter input:not([type="range"]) {
     font-size: 1rem;

@@ -1446,18 +1446,18 @@ a.place-credits:hover,
     left: max(0.55rem, env(safe-area-inset-left, 0px));
     right: max(0.55rem, env(safe-area-inset-right, 0px));
     max-inline-size: none;
-    flex-direction: row;
-    flex-wrap: nowrap;
     justify-content: space-between;
-    align-items: center;
+    flex-wrap: nowrap;
     gap: 0.38rem;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-    pointer-events: auto;
-    padding-bottom: 2px;
   }
-  .map-hud-top::-webkit-scrollbar {
+  .map-hud-top .hud-pill-group:has(.picker-trigger) {
+    min-inline-size: 0;
+    flex-shrink: 1;
+  }
+  .map-canvas-wrap:has(.trace-editor-bar) .map-hud-top {
+    justify-content: center;
+  }
+  .map-canvas-wrap:has(.trace-editor-bar) :is(.hud-pill-group:has(.picker-trigger), .hud-locate) {
     display: none;
   }
   .hud-pill-group {
@@ -1477,6 +1477,40 @@ a.place-credits:hover,
   }
 }
 
+@media (max-width: 510px) {
+  .map-hud-top {
+    justify-content: center;
+  }
+  .hud-pill-group {
+    max-inline-size: 100%;
+  }
+  .hud-seg-btn {
+    padding-inline: 0.45rem;
+    min-block-size: 34px;
+  }
+  .hud-locate span {
+    display: none;
+  }
+}
+@media (max-width: 410px) {
+  .map-hud-top .hud-pill-group:has(.picker-trigger) {
+    padding: 0;
+    border: none;
+  }
+  .map-hud-top {
+    gap: 0.25rem;
+  }
+  .hud-pill-group {
+    padding-inline: 0.1rem;
+    gap: 0.08rem;
+  }
+  .hud-seg-btn {
+    padding-inline: 0.3rem;
+  }
+  .hud-locate {
+    min-inline-size: 30px;
+  }
+}
 @media (max-width: 370px) {
   .telemetry-label {
     display: none;
@@ -1529,9 +1563,18 @@ a.place-credits:hover,
 }
 @media (max-width: 959px) {
   .trace-editor-bar {
+    padding: 0.5rem;
+    gap: 0.32rem;
     max-height: calc(100% - var(--sheet-overlap, 20px) - 9rem - env(safe-area-inset-top, 0px));
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+  .trace-editor-bar :is(.btn-pill, .chip) {
+    padding-inline: 0.6rem;
+    min-block-size: 40px;
+  }
+  .trace-hint {
+    text-align: center;
   }
 }
 @media (min-width: 960px) {

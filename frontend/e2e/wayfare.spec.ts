@@ -526,6 +526,12 @@ test.describe("Wayfare simplified spatial PWA flows", () => {
         ).toBeLessThanOrEqual(vp.height + 1);
       }
 
+      const hud = page.locator(".map-hud-top");
+      expect(await hud.evaluate((element) => element.scrollWidth - element.clientWidth), `${vp.label}: all map actions fit`).toBe(0);
+      if (vp.width < 960) {
+        expect((await hud.boundingBox())!.height, `${vp.label}: map actions fit one row`).toBeLessThan(50);
+      }
+
       // 3. Drag the top pill downward to minimize the route finder and expand the map view
       const handleBox = (await pillHandle.boundingBox())!;
       const startX = handleBox.x + handleBox.width / 2;

@@ -791,6 +791,9 @@ export function TransitMap({
       ? Math.round(Math.min(444, Math.max(356, svgWidth * 0.31)) + 42)
       : 36;
 
+  // Reserve a stable editing area. A changing status message must not move a pin under the finger.
+  const editorInset = isTracingRoute && !isDesktopStage ? Math.min(260, Math.round(svgHeight * 0.46)) : 0;
+
   // Inspection, dock changes and clearing an itinerary while typing must not undo a pan.
   const lastFit = useRef<{ region: string; route: string } | null>(null);
   useEffect(() => {
@@ -816,7 +819,7 @@ export function TransitMap({
                 left: desktopDockClearance,
                 right: 48,
               }
-            : { top: 102, bottom: 52, left: 28, right: 28 },
+            : { top: 102, bottom: editorInset || 52, left: 28, right: 28 },
           duration: 500,
           maxZoom: 14.4,
         },
@@ -825,7 +828,7 @@ export function TransitMap({
     } catch {
       // Ignore transient fitBounds errors during resize
     }
-  }, [isVectorReady, bounds, regionFocus, routeKey, isTracingRoute, isDesktopStage, isDockMinimized, desktopDockClearance]);
+  }, [isVectorReady, bounds, regionFocus, routeKey, editorInset, isDesktopStage, isDockMinimized, desktopDockClearance]);
 
   useEffect(() => {
     if (isVectorReady && selectedPoint?.pinSource === "gps") {
@@ -871,7 +874,7 @@ export function TransitMap({
     const padLeft = isDesktopStage ? desktopDockClearance + 22 : 30;
     const padRight = isDesktopStage ? 52 : 30;
     const padTop = isDesktopStage ? (isDockMinimized ? 116 : 104) : 104;
-    const padBottom = isDesktopStage ? 72 : 56;
+    const padBottom = isDesktopStage ? 72 : editorInset || 56;
     const availW = Math.max(120, svgWidth - padLeft - padRight);
     const availH = Math.max(110, svgHeight - padTop - padBottom);
 
@@ -885,7 +888,7 @@ export function TransitMap({
     const originX = padLeft + (availW - drawnW) / 2;
     const originY = padTop + (availH - drawnH) / 2;
     return { meanLatRad, scale, originX, originY };
-  }, [bounds, desktopDockClearance, isDesktopStage, isDockMinimized, svgHeight, svgWidth]);
+  }, [bounds, desktopDockClearance, editorInset, isDesktopStage, isDockMinimized, svgHeight, svgWidth]);
 
   const projectToSvg = useMemo(() => {
     const { meanLatRad, scale, originX, originY } = projectionMetrics;
@@ -1257,7 +1260,7 @@ export function TransitMap({
           </button>
           <button
             type="button"
-            className="hud-seg-btn"
+            className="hud-seg-btn hud-locate"
             onClick={handleLocateMe}
             disabled={isLocating || isTracingRoute}
             aria-label="Use my current location"
