@@ -209,8 +209,16 @@ test.describe("Wayfare simplified spatial PWA flows", () => {
         }),
       });
     });
+    let rejectedDraft: unknown;
     await page.route("**/api/v1/routes/trace-edit", async (route) => {
-      const reqBody = JSON.parse(route.request().postData() ?? "{}");
+      const reqBody = route.request().postDataJSON();
+      if (!rejectedDraft) {
+        rejectedDraft = reqBody;
+        await route.fulfill({ status: 422, json: { error: { code: "INVALID_TRACE" } } });
+        return;
+      }
+      expect(reqBody).toEqual(rejectedDraft);
+      expect(reqBody.snap_to_roads).toBe(true);
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -286,6 +294,10 @@ test.describe("Wayfare simplified spatial PWA flows", () => {
     await expect
       .poll(async () => ((await draftSvgPath.getAttribute("d")) ?? "").split(" L ").length)
       .toBe(6);
+    const previewBeforeSave = await draftSvgPath.getAttribute("d");
+    await page.getByTestId("save-traced-route-btn").click();
+    await expect(page.getByTestId("trace-editor-bar").getByRole("alert")).toContainText("Could not confirm the snapped route");
+    await expect(draftSvgPath).toHaveAttribute("d", previewBeforeSave!);
     await page.getByTestId("save-traced-route-btn").click();
     await expect(page.getByTestId("trace-editor-bar")).not.toBeVisible();
     await expect(page.getByTestId("toast-notice").first()).toContainText("pinged 3 riders");

@@ -12,6 +12,7 @@ import {
   submitSurveyAnswerOrQueue,
   submitTracedRouteEdit,
   submitTripOrQueueOffline,
+  type RouteTraceEditResult,
   type SurveyAnswerInput,
   type TripSubmitInput,
 } from "./api/client";
@@ -42,6 +43,7 @@ import {
   stitchRoadCoordinatesBetweenStops,
 } from "./domain/offline_router";
 import { applyFareSummary, isCommunityCustomStop } from "./domain/pack_merge";
+import { distinctTracePoints } from "./domain/route_trace";
 import { useCityPacks } from "./useCityPacks";
 import { loadCachedPacks, loadUserPreferences } from "./storage/offline_store";
 import type {
@@ -49,6 +51,7 @@ import type {
   CorridorItem,
   FareSummaryView,
   LiveQuestionState,
+  RouteLegOption,
   StopZoneItem,
   ToastNotice,
 } from "./types";
@@ -535,103 +538,43 @@ export function App() {
   };
 
   const handleSaveTracedRoute = async (payload: TracedRouteSavePayload): Promise<void> => {
-    const existingOrig = findNearbyOrExactStop(
-      visibleStops,
-      payload.originSlug,
-      payload.originLabel,
-      payload.originCoords,
+    const { saved, coordinates } = await saveTraceGeometry(payload);
+    const origStop = findNearbyOrExactStop(
+      visibleStops, payload.originSlug, payload.originLabel, payload.originCoords,
+    ) ?? synthesizeCustomStopItem(payload.originLabel, payload.originCoords, saved?.origin_slug, saved?.pack_id);
+    const destStop = findNearbyOrExactStop(
+      visibleStops, payload.destinationSlug, payload.destinationLabel, payload.destinationCoords,
+    ) ?? synthesizeCustomStopItem(
+      payload.destinationLabel, payload.destinationCoords,
+      visibleStops.some((stop) => stop.slug === saved?.destination_slug) ? null : saved?.destination_slug,
+      saved?.pack_id,
     );
-    const existingDest = findNearbyOrExactStop(
-      visibleStops,
-      payload.destinationSlug,
-      payload.destinationLabel,
-      payload.destinationCoords,
-    );
-    const fallbackCoords: readonly (readonly [number, number])[] =
-      payload.preSnappedCoordinates.length >= 2
-        ? payload.preSnappedCoordinates
-        : [payload.originCoords, ...payload.waypoints, payload.destinationCoords];
-    let resolvedCoords: readonly (readonly [number, number])[] = fallbackCoords;
-    let pingedCount = 0;
-    let targetSlug = payload.corridorSlug;
-    let serverOriginSlug: string | null = null;
-    let serverDestSlug: string | null = null;
-    let serverPackId: string | null = null;
-    let syncedToServer = false;
-
-    if (navigator.onLine) {
-      try {
-        const saved = await submitTracedRouteEdit({
-          corridor_slug: payload.corridorSlug,
-          origin_label: payload.originLabel,
-          destination_label: payload.destinationLabel,
-          origin_coords: payload.originCoords,
-          destination_coords: payload.destinationCoords,
-          waypoints: payload.waypoints,
-          snap_to_roads: payload.snapToRoads,
-        });
-        syncedToServer = true;
-        pingedCount = saved.pinged_commuter_count;
-        targetSlug = saved.corridor_slug;
-        serverOriginSlug = saved.origin_slug;
-        serverDestSlug = saved.destination_slug;
-        serverPackId = saved.pack_id;
-
-        if (isDirectedRoad(saved.coordinates, [payload.originCoords, ...payload.waypoints, payload.destinationCoords])) {
-          resolvedCoords = saved.coordinates;
-        }
-        try {
-          const seenRaw = window.sessionStorage.getItem(SEEN_ROUTE_UPDATES_KEY);
-          const seen = new Set(seenRaw ? (JSON.parse(seenRaw) as string[]) : []);
-          seen.add(`${saved.corridor_slug}:${saved.updated_at}`);
-          window.sessionStorage.setItem(SEEN_ROUTE_UPDATES_KEY, JSON.stringify([...seen]));
-        } catch {
-          // Ignore storage error
-        }
-      } catch {
-        // Offline-first fallback applies local road-snapped geometry immediately
-      }
-    }
-
-    const origStop =
-      existingOrig ??
-      synthesizeCustomStopItem(
-        payload.originLabel,
-        payload.originCoords,
-        serverOriginSlug,
-        serverPackId,
-      );
-    const destStop =
-      existingDest ??
-      synthesizeCustomStopItem(
-        payload.destinationLabel,
-        payload.destinationCoords,
-        visibleStops.some((stop) => stop.slug === serverDestSlug) ? null : serverDestSlug,
-        serverPackId,
-      );
     await updatePacks((current) => upsertCommunityTracedCorridor(current, {
       origStop,
       destStop,
-      targetSlug,
-      targetPackId: serverPackId,
-      coordinates: resolvedCoords,
-    }));
+      targetSlug: saved?.corridor_slug ?? payload.corridorSlug,
+      targetPackId: saved?.pack_id,
+      coordinates,
+      hasPendingTrace: !saved,
+    }), !saved);
 
-    if (search.isCurrent() && (originPin || destinationPin || payload.isDestinationEdited)) {
+    const bindOrigin = originPin && !originPin.stopSlug && matchesTraceLeg(activeItinerary?.legs[0], payload);
+    const bindDestination = (payload.isDestinationEdited || (destinationPin && !destinationPin.stopSlug)) &&
+      matchesTraceLeg(activeItinerary?.legs.at(-1), payload);
+    if (search.isCurrent() && (bindOrigin || bindDestination)) {
       search.replaceRoute({
         originQuery, destinationQuery,
-        originPin: originQuery === origStop.name ? selectedStopPin(origStop) : originPin,
-        destinationPin: destinationQuery === destStop.name ? selectedStopPin(destStop) : destinationPin,
+        originPin: bindOrigin ? selectedStopPin(origStop, originQuery, payload.originCoords) : originPin,
+        destinationPin: bindDestination
+          ? selectedStopPin(destStop, destinationQuery, payload.destinationCoords) : destinationPin,
       });
     }
-
-    pushToast(
-      pingedCount > 0
-        ? `Route line saved — pinged ${pingedCount} rider${pingedCount === 1 ? "" : "s"} in this area.`
-        : syncedToServer || !navigator.onLine
-          ? "Updated route line saved on map."
-          : "Updated route line saved on your device.",
-    );
+    if (!saved) return pushToast("Manual route line saved on this device only.");
+    rememberTraceUpdate(saved);
+    const pingedCount = saved.pinged_commuter_count;
+    pushToast(pingedCount > 0
+      ? `Route line saved — pinged ${pingedCount} rider${pingedCount === 1 ? "" : "s"} in this area.`
+      : "Updated route line saved on map.");
   };
 
   const handleAskCommutersNearby = async (): Promise<void> => {
@@ -1175,10 +1118,11 @@ function resolveReportStop(
   return findNearbyOrExactStop(stops, "", label, coords) ?? synthesizeCustomStopItem(label, coords);
 }
 
-function selectedStopPin(stop?: StopZoneItem) {
+function selectedStopPin(stop?: StopZoneItem, query?: string, coords?: readonly [number, number]) {
   if (!stop) return null;
   return {
-    label: stop.name, latitude: stop.latitude, longitude: stop.longitude,
+    label: query?.trim() ?? stop.name,
+    latitude: coords?.[1] ?? stop.latitude, longitude: coords?.[0] ?? stop.longitude,
     nearestStopSlug: stop.slug, stopSlug: stop.slug,
   };
 }
@@ -1217,6 +1161,62 @@ function synthesizeCustomStopItem(
   };
 }
 
+async function saveTraceGeometry(payload: TracedRouteSavePayload) {
+  const taps = distinctTracePoints([payload.originCoords, ...payload.waypoints, payload.destinationCoords]);
+  if (!isDirectedRoad(taps, taps)) throw new Error("Check the route points and try again.");
+  if (!navigator.onLine) {
+    if (payload.snapToRoads) {
+      throw new Error("Reconnect or turn off Snap to streets to save a manual line on this device.");
+    }
+    return { saved: null, coordinates: taps };
+  }
+
+  const message = payload.snapToRoads
+    ? "Could not confirm the snapped route. Try again or turn off Snap to streets to save a manual line."
+    : "Could not confirm the route line. Check your connection and try again.";
+  const preview = payload.preSnappedCoordinates;
+  if (payload.snapToRoads && !isDirectedRoad(preview, taps)) throw new Error(message);
+  const saved = await submitTracedRouteEdit({
+    corridor_slug: payload.corridorSlug,
+    origin_label: payload.originLabel,
+    destination_label: payload.destinationLabel,
+    origin_coords: payload.originCoords,
+    destination_coords: payload.destinationCoords,
+    waypoints: payload.waypoints,
+    snap_to_roads: payload.snapToRoads,
+  }).catch(() => { throw new Error(message); });
+  const coordinates = distinctTracePoints(saved.coordinates);
+  if (!isDirectedRoad(coordinates, taps)) throw new Error(message);
+  if (payload.snapToRoads && !matchesRawTaps(preview, taps) && matchesRawTaps(coordinates, taps)) {
+    throw new Error(message);
+  }
+  return { saved, coordinates };
+}
+
+
+function matchesRawTaps(line: CorridorItem["coordinates"], taps: CorridorItem["coordinates"]): boolean {
+  // Older servers echoed the taps rounded to six decimals when snapping failed.
+  return line.length === taps.length && line.every(([lon, lat], index) =>
+    Math.abs(lon - taps[index]![0]) <= 0.000001 && Math.abs(lat - taps[index]![1]) <= 0.000001,
+  );
+}
+
+function matchesTraceLeg(leg: RouteLegOption | undefined, payload: TracedRouteSavePayload): boolean {
+  return leg?.legKind === "transit" && leg.originSlug === payload.originSlug &&
+    leg.destinationSlug === payload.destinationSlug && (!payload.corridorSlug || leg.corridorSlug === payload.corridorSlug);
+}
+
+function rememberTraceUpdate(saved: RouteTraceEditResult): void {
+  try {
+    const seenRaw = window.sessionStorage.getItem(SEEN_ROUTE_UPDATES_KEY);
+    const seen = new Set(seenRaw ? (JSON.parse(seenRaw) as string[]) : []);
+    seen.add(`${saved.corridor_slug}:${saved.updated_at}`);
+    window.sessionStorage.setItem(SEEN_ROUTE_UPDATES_KEY, JSON.stringify([...seen]));
+  } catch {
+    // Session storage may be unavailable even after a confirmed save.
+  }
+}
+
 function upsertCommunityTracedCorridor(
   packs: readonly CompiledCityPack[],
   params: {
@@ -1225,6 +1225,7 @@ function upsertCommunityTracedCorridor(
     readonly targetSlug: string | null;
     readonly targetPackId?: string | null;
     readonly coordinates: readonly (readonly [number, number])[];
+    readonly hasPendingTrace: boolean;
   },
 ): CompiledCityPack[] {
   const {
@@ -1286,6 +1287,7 @@ function upsertCommunityTracedCorridor(
             coordinates,
             estimated_minutes: estMins,
             verification_status: "community_traced",
+            has_pending_trace: params.hasPendingTrace,
           };
         }
         return corr;
@@ -1318,6 +1320,7 @@ function upsertCommunityTracedCorridor(
     headway_minutes: 10,
     estimated_minutes: estMins,
     verification_status: "community_traced",
+    has_pending_trace: params.hasPendingTrace,
   };
 
   return mapped.map((pack) => {

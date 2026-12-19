@@ -29,9 +29,25 @@ export function useCityPacks(notify: (message: string) => void) {
     return publish(restored, restored !== cached);
   }, [publish]);
 
-  const updatePacks = useCallback((apply: (snapshot: Packs) => Packs) => {
-    const next = apply(latest.current);
-    return next === latest.current ? Promise.resolve() : publish(next, true);
+  const updatePacks = useCallback((apply: (snapshot: Packs) => Packs, requireStorage = false) => {
+    const snapshot = latest.current;
+    const next = apply(snapshot);
+    if (next === snapshot) return Promise.resolve();
+    if (!requireStorage) return publish(next, true);
+
+    // A device-only edit has no server copy. Do not replace the open draft until it is durable.
+    const commit = writes.current.then(async () => {
+      const conflict = "Routes changed while saving. Check the line and try again.";
+      if (snapshot !== latest.current) throw new Error(conflict);
+      await saveCachedPacks(next).catch(() => {
+        throw new Error("Could not save this line on your device. Check available storage and try again.");
+      });
+      if (snapshot !== latest.current) throw new Error(conflict);
+      await publish(next, false);
+    });
+    // Propagate the error to the editor without blocking later writes.
+    writes.current = commit.catch(() => undefined);
+    return commit;
   }, [publish]);
 
   const refreshPacks = useCallback(async (): Promise<boolean> => {

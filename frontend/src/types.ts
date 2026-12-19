@@ -54,6 +54,7 @@ export interface CorridorItem {
   readonly headway_minutes: number;
   readonly estimated_minutes: number;
   readonly verification_status?: string;
+  readonly has_pending_trace?: boolean;
   readonly confidence_score?: number;
 }
 

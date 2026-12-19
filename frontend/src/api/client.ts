@@ -397,7 +397,30 @@ export async function submitTracedRouteEdit(
   if (!response.ok) {
     throw new Error(`Could not save traced route (${response.status})`);
   }
-  return (await response.json()) as RouteTraceEditResult;
+  const saved: unknown = await response.json();
+  if (!isTraceEditResult(saved, payload.snap_to_roads)) {
+    throw new Error("The server did not confirm the route edit.");
+  }
+  return saved;
+}
+
+function isTraceEditResult(value: unknown, requestedSnap: boolean): value is RouteTraceEditResult {
+  if (!value || typeof value !== "object") return false;
+  const saved = value as Partial<RouteTraceEditResult> & {
+    snapped_to_roads?: unknown; failure_reason?: unknown; road_section?: unknown;
+  };
+  // Unlike previews, successful trace edits need not include a snap flag.
+  if (requestedSnap && saved.snapped_to_roads !== undefined && saved.snapped_to_roads !== true) return false;
+  if (saved.failure_reason != null || saved.road_section != null || saved.origin_slug === saved.destination_slug) return false;
+  const identifiers = [saved.corridor_slug, saved.pack_id, saved.origin_slug, saved.destination_slug];
+  if (!identifiers.every((slug) => typeof slug === "string" && slug.trim())) return false;
+  if (typeof saved.updated_at !== "string" || !Number.isFinite(Date.parse(saved.updated_at))) return false;
+  const count = saved.pinged_commuter_count;
+  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) return false;
+  return Array.isArray(saved.coordinates) && saved.coordinates.length >= 2 && saved.coordinates.every((point: unknown) =>
+    Array.isArray(point) && point.length === 2 && point.every(Number.isFinite) &&
+    Math.abs(point[0]) <= 180 && Math.abs(point[1]) <= 90,
+  );
 }
 
 export async function fetchRecentAreaRouteUpdates(

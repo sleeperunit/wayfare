@@ -83,10 +83,20 @@ function mergeCommunityEdits(incoming: CompiledCityPack, current?: CompiledCityP
   if (!current || current === incoming) return incoming;
   const knownStops = new Set(incoming.stops.map((stop) => stop.slug));
   const customStops = current.stops.filter((stop) => isCommunityCustomStop(stop) && !knownStops.has(stop.slug));
-  const confirmed = new Set(incoming.corridors.filter(hasConfirmedReport).map(routeKey));
-  const edits = current.corridors.filter((corridor) =>
-    isLocalEdit(corridor) && !confirmed.has(routeKey(corridor)),
-  );
+  const confirmed = new Map(incoming.corridors.filter(hasConfirmedReport).map((route) => [routeKey(route), route]));
+  const edits = current.corridors.filter(isLocalEdit).flatMap((local) => {
+    const report = confirmed.get(routeKey(local));
+    if (!report) return [local];
+    if (!local.has_pending_trace || report.verification_status === "community_traced") return [];
+    // A fare report confirms prices, not the path drawn on this device.
+    return [{
+      ...report,
+      coordinates: local.coordinates,
+      estimated_minutes: local.estimated_minutes,
+      verification_status: "community_traced",
+      has_pending_trace: true,
+    }];
+  });
   if (!edits.length && !customStops.length) return incoming;
   const overrides = new Set(edits.map(routeKey));
   return {

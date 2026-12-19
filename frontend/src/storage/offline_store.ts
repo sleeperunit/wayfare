@@ -57,10 +57,8 @@ async function openOfflineDb(): Promise<IDBPDatabase<OfflineAppSchema>> {
 export async function saveCachedPacks(packs: readonly CompiledCityPack[]): Promise<void> {
   const database = await openOfflineDb();
   const transaction = database.transaction("packs", "readwrite");
-  for (const pack of packs) {
-    await transaction.store.put(pack);
-  }
-  await transaction.done;
+  // Observe both request and transaction failures (including quota errors at commit).
+  await Promise.all([transaction.done, ...packs.map((pack) => transaction.store.put(pack))]);
 }
 
 export async function loadCachedPacks(): Promise<CompiledCityPack[]> {
