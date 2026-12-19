@@ -1,6 +1,7 @@
 services:
   postgis:
     image: postgis/postgis:17-3.5-alpine
+    platform: linux/amd64
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-wayfare}
