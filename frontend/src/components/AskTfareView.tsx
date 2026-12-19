@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PlaceSuggestions } from "./PlaceSuggestions";
+import { usePlaceSuggestions } from "./PlaceSuggestions";
 import type { NigeriaStateMeta } from "../packs/nigeria_states";
 import type { CustomEndpointPin } from "../domain/offline_router";
 import type { ItineraryResult, LiveQuestionState, StopZoneItem } from "../types";
@@ -40,7 +40,6 @@ interface AskTfareViewProps extends RouteSearchFormProps {
   readonly onDismissQuestion?: () => void;
 }
 
-const SUGGESTION_BLUR_DELAY_MS = 150;
 
 const QUICK_ROUTES: readonly {
   readonly cityTag: string;
@@ -126,7 +125,14 @@ export function AskTfareView(props: AskTfareViewProps) {
 }
 
 function RouteSearchForm(props: RouteSearchFormProps) {
-  const [focusedField, setFocusedField] = useState<EndpointField | null>(null);
+  const suggestions = usePlaceSuggestions({
+    stops: props.stops, isOnline: props.isOnline, region: props.region,
+    origin: props.originQuery, destination: props.destinationQuery,
+    onChange(field, label, pin) {
+      const changeEndpoint = field === "origin" ? props.onOriginChange : props.onDestinationChange;
+      changeEndpoint(label, pin);
+    },
+  });
   const [isPodShaking, setIsPodShaking] = useState(false);
   const isSearching = props.searchStatus === "searching";
 
@@ -137,18 +143,17 @@ function RouteSearchForm(props: RouteSearchFormProps) {
       setIsPodShaking(true);
       return;
     }
-    setFocusedField(null);
+    suggestions.dismiss();
     props.onSearch();
   }
 
   return (
     <form onSubmit={handleSubmit} noValidate>
       <RouteInputs
-        {...props}
+        suggestions={suggestions}
         isShaking={isPodShaking}
         onShakeEnd={() => setIsPodShaking(false)}
-        focusedField={focusedField}
-        setFocusedField={setFocusedField}
+        onSwap={props.onSwap}
       />
       {props.searchHint ? <div role="status" className="field-hint">{props.searchHint}</div> : null}
       <QuickRoutes onApplyQuickRoute={props.onApplyQuickRoute} />
@@ -166,21 +171,15 @@ function RouteSearchForm(props: RouteSearchFormProps) {
   );
 }
 
-interface RouteInputsProps extends RouteSearchFormProps {
+interface RouteInputsProps {
   readonly isShaking: boolean;
   readonly onShakeEnd: () => void;
-  readonly focusedField: EndpointField | null;
-  readonly setFocusedField: React.Dispatch<React.SetStateAction<EndpointField | null>>;
+  readonly onSwap: () => void;
+  readonly suggestions: ReturnType<typeof usePlaceSuggestions>;
 }
 
 function RouteInputs(props: RouteInputsProps) {
-  const { focusedField, setFocusedField } = props;
-  const isOrigin = focusedField === "origin";
-  const pickSuggestion = (label: string, pin: CustomEndpointPin | null) => {
-    const changeEndpoint = isOrigin ? props.onOriginChange : props.onDestinationChange;
-    changeEndpoint(label, pin);
-    setFocusedField(null);
-  };
+  const { suggestions } = props;
 
   return (
     <>
@@ -194,31 +193,21 @@ function RouteInputs(props: RouteInputsProps) {
           <span className="spine-dest-dot" />
         </div>
         <div className="route-inputs-stack">
-          <EndpointInput field="origin" {...props} />
+          <EndpointInput field="origin" suggestions={suggestions} />
           <div className="route-input-divider" role="separator" />
-          <EndpointInput field="destination" {...props} />
+          <EndpointInput field="destination" suggestions={suggestions} />
         </div>
-        <SwapButton onSwap={() => { setFocusedField(null); props.onSwap(); }} />
+        <SwapButton onSwap={() => { suggestions.dismiss(); props.onSwap(); }} />
       </div>
-      {focusedField ? (
-        <PlaceSuggestions
-          region={props.region}
-          key={focusedField}
-          query={isOrigin ? props.originQuery : props.destinationQuery}
-          stops={props.stops}
-          isOnline={props.isOnline}
-          onPick={pickSuggestion}
-        />
-      ) : null}
+      {suggestions.menu}
     </>
   );
 }
 
-function EndpointInput({ field, setFocusedField, ...props }: RouteInputsProps & {
+function EndpointInput({ field, suggestions }: Pick<RouteInputsProps, "suggestions"> & {
   readonly field: EndpointField;
 }) {
   const isOrigin = field === "origin";
-  const changeEndpoint = isOrigin ? props.onOriginChange : props.onDestinationChange;
   const inputId = `route-${field}`;
   return (
     <div className="route-input-row">
@@ -229,19 +218,7 @@ function EndpointInput({ field, setFocusedField, ...props }: RouteInputsProps & 
         clearLabel={isOrigin ? "Clear starting location" : "Clear destination"}
         autoComplete="off"
         required
-        value={isOrigin ? props.originQuery : props.destinationQuery}
-        onFocus={() => setFocusedField(field)}
-        onBlur={({ currentTarget }) => window.setTimeout(() => {
-          if (document.activeElement === currentTarget) return;
-          setFocusedField((current) => (current === field ? null : current));
-        }, SUGGESTION_BLUR_DELAY_MS)}
-        onKeyDown={(keyEvent) => {
-          if (keyEvent.key === "Escape") setFocusedField(null);
-        }}
-        onValueChange={(nextText) => {
-          setFocusedField(field);
-          changeEndpoint(nextText, null);
-        }}
+        {...suggestions[field]}
         placeholder={isOrigin ? "Starting stop, park, or street..." : "Destination stop, city, or street..."}
       />
     </div>

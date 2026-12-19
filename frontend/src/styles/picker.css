@@ -176,11 +176,13 @@
   color: var(--accent-emerald);
 }
 
+.suggestion-option[data-active="true"],
 .picker-option[data-active="true"]:not([aria-selected="true"]),
 .picker-option:hover:not([aria-selected="true"]) {
   background: var(--popup-hover);
 }
 
+.suggestion-option[data-active="true"],
 .picker-option[data-active="true"] {
   box-shadow: inset 3px 0 var(--accent-emerald);
 }

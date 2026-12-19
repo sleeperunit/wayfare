@@ -7,6 +7,7 @@ interface DissolveInputProps
   readonly onValueChange: (nextValue: string) => void;
   readonly variant?: "field" | "bare";
   readonly clearLabel?: string;
+  readonly clearTabIndex?: 0 | -1;
 }
 
 export function DissolveInput({
@@ -14,6 +15,7 @@ export function DissolveInput({
   onValueChange,
   variant = "field",
   clearLabel = "Clear text",
+  clearTabIndex = -1,
   className = "",
   onBlur,
   onFocus,
@@ -65,7 +67,7 @@ export function DissolveInput({
           aria-label={clearLabel}
           onMouseDown={(e) => e.preventDefault()}
           onClick={handleClear}
-          tabIndex={-1}
+          tabIndex={clearTabIndex}
         >
           <IconClose size={13} />
         </button>

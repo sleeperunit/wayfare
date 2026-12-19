@@ -34,6 +34,9 @@ export function Picker(props: PickerProps) {
   const menuId = useId();
   const selected = props.options.find((option) => option.code === props.value);
   const expanded = open && !props.disabled;
+  useLayoutEffect(() => {
+    if (props.disabled) close();
+  }, [props.disabled, close]);
   return <>
     <button
       ref={trigger} id={props.id} type="button" disabled={props.disabled}
@@ -43,8 +46,15 @@ export function Picker(props: PickerProps) {
       data-testid={props.compact ? "region-focus-select" : undefined}
       onClick={() => setOpen(!open)}
       onKeyDown={(event) => {
+        if (props.disabled || event.nativeEvent.isComposing) return;
+        if (expanded && event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          return close();
+        }
         if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
         event.preventDefault();
+        event.stopPropagation();
         setOpen(true);
       }}
     >
@@ -81,6 +91,7 @@ function PickerMenu(props: MenuProps) {
 
   function navigate(event: KeyboardEvent): void {
     if (event.nativeEvent.isComposing) return;
+    if (event.key !== "Escape" && event.target instanceof HTMLButtonElement) return;
     const next = nextIndex(event.key, index, matches.length);
     if (next === null && event.key !== "Enter" && event.key !== "Escape") return;
     event.preventDefault();
@@ -98,7 +109,7 @@ function PickerMenu(props: MenuProps) {
         <IconSearch size={16} />
         <DissolveInput role="combobox" aria-label={props.placeholder} placeholder={props.placeholder}
           aria-expanded="true" aria-autocomplete="list" aria-controls={listId} aria-activedescendant={activeId}
-          autoComplete="off" spellCheck={false} clearLabel="Clear filter" value={query}
+          autoComplete="off" spellCheck={false} clearLabel="Clear filter" clearTabIndex={0} value={query}
           onValueChange={(text) => { setQuery(text); setCursor(text.trim() ? "" : value); }} />
       </div>
       <div className="picker-list" role="listbox" id={listId} aria-label={label} tabIndex={-1} aria-activedescendant={activeId}>

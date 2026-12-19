@@ -8,7 +8,7 @@ import type {
   TripCondition,
   VehicleMode,
 } from "../types";
-import { PlaceSuggestions } from "./PlaceSuggestions";
+import { usePlaceSuggestions } from "./PlaceSuggestions";
 import type { NigeriaStateMeta } from "../packs/nigeria_states";
 import {
   attachModalLightDismissFallback,
@@ -94,7 +94,7 @@ export function AssistiveOrb({
   const [uploadedGpxXml, setUploadedGpxXml] = useState<string | null>(null);
   const [originLabel, setOriginLabel] = useState("");
   const [destinationLabel, setDestinationLabel] = useState("");
-  const [focusedStopField, setFocusedStopField] = useState<"origin" | "destination" | null>(null);
+
   const [fareInput, setFareInput] = useState("");
   const [vehicleMode, setVehicleMode] = useState<VehicleMode>("bus");
   const [condition, setCondition] = useState<TripCondition>("normal");
@@ -104,6 +104,21 @@ export function AssistiveOrb({
   const [destinationCoords, setDestinationCoords] = useState<readonly [number, number] | null>(
     null,
   );
+  const suggestions = usePlaceSuggestions({
+    stops, region, isOnline, origin: originLabel, destination: destinationLabel,
+    floating: true, onBlur: syncFieldAriaValidity,
+    onChange(field, label, pin, stop) {
+      const selected = pin ?? stop;
+      const coords = selected ? [selected.longitude, selected.latitude] as const : null;
+      if (field === "origin") {
+        setOriginLabel(label);
+        setOriginCoords(coords);
+      } else {
+        setDestinationLabel(label);
+        setDestinationCoords(coords);
+      }
+    },
+  });
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isFormShaking, setIsFormShaking] = useState(false);
@@ -494,6 +509,7 @@ export function AssistiveOrb({
         ref={dialogRef}
         id="transit-log-dialog"
         aria-labelledby="transit-log-title"
+        onClose={suggestions.dismiss}
         closedby="any"
       >
         <div
@@ -554,20 +570,7 @@ export function AssistiveOrb({
               autoComplete="off"
               required
               minLength={2}
-              value={originLabel}
-              onFocus={() => setFocusedStopField("origin")}
-              onBlur={({ currentTarget }) => {
-                syncFieldAriaValidity(currentTarget);
-                window.setTimeout(() => {
-                  if (document.activeElement === currentTarget) return;
-                  setFocusedStopField((curr) => (curr === "origin" ? null : curr));
-                }, 150);
-              }}
-              onValueChange={(nextText) => {
-                setFocusedStopField("origin");
-                setOriginLabel(nextText);
-                setOriginCoords(null);
-              }}
+              {...suggestions.origin}
               aria-invalid="false"
               data-error="trip-origin-error"
               placeholder="e.g. Oshodi, Berger Abuja, Rumuokoro, or Sabon Gari"
@@ -576,18 +579,7 @@ export function AssistiveOrb({
             <div id="trip-origin-error" className="error-msg">
               Please enter where the ride started.
             </div>
-            {focusedStopField === "origin" ? (
-              <PlaceSuggestions
-                floatingLabel="From suggestions" region={region} isOnline={isOnline}
-                query={originLabel} stops={stops}
-                onPick={(label, pin, stop) => {
-                  const selected = pin ?? stop;
-                  setOriginLabel(label);
-                  setOriginCoords(selected ? [selected.longitude, selected.latitude] : null);
-                  setFocusedStopField(null);
-                }}
-              />
-            ) : null}
+            {suggestions.field === "origin" && suggestions.menu}
           </div>
 
           <div className="field" style={{ position: "relative" }}>
@@ -598,20 +590,7 @@ export function AssistiveOrb({
               autoComplete="off"
               required
               minLength={2}
-              value={destinationLabel}
-              onFocus={() => setFocusedStopField("destination")}
-              onBlur={({ currentTarget }) => {
-                syncFieldAriaValidity(currentTarget);
-                window.setTimeout(() => {
-                  if (document.activeElement === currentTarget) return;
-                  setFocusedStopField((curr) => (curr === "destination" ? null : curr));
-                }, 150);
-              }}
-              onValueChange={(nextText) => {
-                setFocusedStopField("destination");
-                setDestinationLabel(nextText);
-                setDestinationCoords(null);
-              }}
+              {...suggestions.destination}
               aria-invalid="false"
               data-error="trip-dest-error"
               placeholder="e.g. Lekki, Gwagwalada, Waterlines, or Umudike"
@@ -619,18 +598,7 @@ export function AssistiveOrb({
             <div id="trip-dest-error" className="error-msg">
               Please enter where the ride ended.
             </div>
-            {focusedStopField === "destination" ? (
-              <PlaceSuggestions
-                floatingLabel="To suggestions" region={region} isOnline={isOnline}
-                query={destinationLabel} stops={stops}
-                onPick={(label, pin, stop) => {
-                  const selected = pin ?? stop;
-                  setDestinationLabel(label);
-                  setDestinationCoords(selected ? [selected.longitude, selected.latitude] : null);
-                  setFocusedStopField(null);
-                }}
-              />
-            ) : null}
+            {suggestions.field === "destination" && suggestions.menu}
           </div>
 
           <div className="field">

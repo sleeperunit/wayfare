@@ -223,6 +223,54 @@ describe("single route search", () => {
 });
 
 describe("route endpoints", () => {
+  it("keeps keyboard focus and the highlighted stop when a map place is inserted above it", async () => {
+    vi.useFakeTimers();
+    const props = viewProps();
+    vi.spyOn(geocoder, "searchNearbyMapPlaces").mockResolvedValue([mapPlace("Rumuokoro Market")]);
+    render(<AskTfareView {...props} originQuery="Rumu" />);
+    const input = screen.getByRole("combobox", { name: "From" });
+    act(() => input.focus());
+    expect(input.getAttribute("aria-controls")).toBe(screen.getByRole("listbox").id);
+    expect(input.hasAttribute("aria-activedescendant")).toBe(false);
+    expect(fireEvent.keyDown(input, { key: "ArrowDown" })).toBe(false);
+    const stop = screen.getByRole("option", { selected: true });
+    expect(stop.tabIndex).toBe(-1);
+    expect(stop.getAttribute("data-active")).toBe("true");
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(screen.getAllByRole("option")[1]).toBe(stop);
+    expect(input.getAttribute("aria-activedescendant")).toBe(stop.id);
+    expect(document.activeElement).toBe(input);
+    expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(false);
+    expect(props.onOriginChange.mock.calls).toEqual([[park.name, null]]);
+    expect(props.onSearch).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(input.hasAttribute("aria-activedescendant")).toBe(false);
+    expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(true);
+  });
+
+  it("never accepts the previous query or endpoint's highlight while waiting or empty", async () => {
+    vi.useFakeTimers();
+    const props = viewProps();
+    vi.spyOn(geocoder, "searchNearbyMapPlaces").mockResolvedValue([]);
+    const { rerender } = render(<AskTfareView {...props} originQuery="Rumu" />);
+    const from = screen.getByRole("combobox", { name: "From" });
+    const to = screen.getByRole("combobox", { name: "To" });
+    fireEvent.focus(from);
+    fireEvent.keyDown(from, { key: "ArrowDown" });
+    fireEvent.focus(to);
+    expect(from.getAttribute("aria-expanded")).toBe("false");
+    expect(to.hasAttribute("aria-activedescendant")).toBe(false);
+    fireEvent.keyDown(to, { key: "ArrowUp" });
+    rerender(<AskTfareView {...props} destinationQuery="Unknown" />);
+    expect(to.hasAttribute("aria-activedescendant")).toBe(false);
+    expect(fireEvent.keyDown(to, { key: "Enter" })).toBe(false);
+    await advanceLookup();
+    expect(screen.getByText(/No places found/)).toBeTruthy();
+    expect(fireEvent.keyDown(to, { key: "Enter" })).toBe(false);
+    expect(props.onDestinationChange).not.toHaveBeenCalled();
+    expect(props.onSearch).not.toHaveBeenCalled();
+  });
+
   it("clears pins on text and stop edits and keeps swap separate from quick routes", () => {
     const props = viewProps();
     render(<AskTfareView {...props} searchStatus="editing" destinationQuery="Okoro" isOnline={false} />);
