@@ -69,12 +69,17 @@ describe("strict route editing", () => {
   });
 
   it("uses the same ordered stops to preview and save an end move", async () => {
-    const preview = vi.spyOn(routing, "snapWaypointsToStreets").mockImplementation(snapped);
+    const display = Promise.withResolvers<routing.RoadPreview>();
+    const preview = vi.spyOn(routing, "snapWaypointsToStreets").mockImplementation((points, signal, purpose) =>
+      purpose === "display" ? display.promise : snapped(points, signal, purpose));
     const roadWaypoints = [leg.coordinates[0]!, via, leg.coordinates.at(-1)!];
     const { submit } = open({ ...trip, legs: [{ ...leg, roadWaypoints }] });
     fireEvent.click(moveEnd());
     tapRoute();
     await screen.findByText("End snapped");
+    await waitFor(() => expect(preview.mock.calls.some((call) => call[2] === "display")).toBe(true));
+    await act(async () => display.resolve(await snapped(roadWaypoints)));
+    expect(save().disabled).toBe(false);
     fireEvent.click(save());
     await screen.findByText("Edit Route");
     const payload = submit.mock.calls[0]![0];

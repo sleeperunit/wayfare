@@ -16,7 +16,8 @@ interface TraceOptions {
 type Edit = { kind: "waypoint" | "end"; point: LonLatPair };
 
 export function useTraceEditor({ routeKey, legs, corridors, isOnline, onSave }: TraceOptions) {
-  const [index, setIndex] = useState<number | null>(null);
+  // The display layer may finish refining a leg after the rider has already snapped an edit.
+  const [selection, setSelection] = useState<{ index: number; leg: RouteLegOption } | null>(null);
   const [history, setHistory] = useState<Edit[]>([]);
   const [moving, setMoving] = useState(false);
   const [drag, setDrag] = useState<LonLatPair | null>(null);
@@ -24,12 +25,13 @@ export function useTraceEditor({ routeKey, legs, corridors, isOnline, onSave }: 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const inFlight = useRef<symbol | null>(null);
-  const leg = legs[index ?? 0];
-  const active = index !== null && !!leg;
+  const index = selection?.index ?? null;
+  const leg = selection?.leg ?? legs[0];
+  const active = selection !== null;
   const waypoints = useMemo(() => history.filter((edit) => edit.kind === "waypoint").map((edit) => edit.point), [history]);
   const end = drag ?? history.findLast((edit) => edit.kind === "end")?.point ?? null;
   const limit = snap ? MAX_SNAPPED_WAYPOINTS : MAX_MANUAL_WAYPOINTS;
-  const points = useMemo(() => active ? tracePath(leg, waypoints, end, snap) : [], [active, leg, waypoints, end, snap]);
+  const points = useMemo(() => selection ? tracePath(selection.leg, waypoints, end, snap) : [], [selection, waypoints, end, snap]);
   const preview = useTracePreview(points, snap, isOnline, !!drag);
   const canSave = !!onSave && !saving && preview.canSave;
 
@@ -39,7 +41,7 @@ export function useTraceEditor({ routeKey, legs, corridors, isOnline, onSave }: 
   }, [routeKey]);
 
   function reset(next: number | null) {
-    setIndex(next);
+    setSelection(next !== null && legs[next] ? { index: next, leg: legs[next] } : null);
     setHistory([]);
     setMoving(false);
     setDrag(null);
