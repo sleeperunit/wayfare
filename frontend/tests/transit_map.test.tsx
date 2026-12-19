@@ -17,6 +17,9 @@ interface StreetTap {
 const mapProps = { packs: BUNDLED_CITY_PACKS, activeItinerary: null, isOnline: true };
 const vectorStops = new Map<string, VectorStop>();
 const streetClicks = new Set<(tap: StreetTap) => void>();
+const gestures = new Map<string, (event: StreetTap) => void>();
+const dragPan = { isEnabled: () => true, enable: vi.fn(), disable: vi.fn() };
+const canvas = document.createElement("canvas");
 const fitBounds = vi.fn();
 const panTo = vi.fn();
 const hitTest = vi.fn<() => VectorStop[]>();
@@ -41,10 +44,14 @@ vi.mock("maplibre-gl", () => ({
     panTo = panTo;
     queryRenderedFeatures = hitTest;
     resize = vi.fn();
-    remove = () => streetClicks.clear();
+    dragPan = dragPan;
+    getCanvas = () => canvas;
+    remove = () => { streetClicks.clear(); gestures.clear(); };
 
-    on(event: string, listener: ((tap: StreetTap) => void) | string): void {
+    on(event: string, listener: ((tap: StreetTap) => void) | string, layerHandler?: (event: StreetTap) => void): void {
+      if (layerHandler) gestures.set(event, layerHandler);
       if (typeof listener !== "function") return;
+      gestures.set(event, listener);
       if (event === "load") (listener as () => void)();
       if (event === "click") streetClicks.add(listener);
     }
@@ -299,6 +306,37 @@ describe("TransitMap trace endpoints", () => {
     expect(screen.queryByTestId("hub-inspector-banner")).toBeNull();
     expect(screen.queryByText("Tap the map to drop a pin")).toBeNull();
   });
+  it("restores street panning after cancellation, drops once on touch and ignores the synthetic click", async () => {
+    const { saveTrace } = renderTrip("Waterlines", "Rumuokoro", true);
+    fireEvent.click(screen.getByTestId("view-mode-street"));
+    await waitFor(() => expect(vectorStops.has("rumuokoro")).toBe(true));
+    fireEvent.click(screen.getByTestId("toggle-trace-route-btn"));
+    fireEvent.click(screen.getByRole("button", { name: "Snap to streets" }));
+    fireEvent.click(screen.getByTestId("trace-move-dest-btn"));
+    const position = { x: 320, y: 240 };
+    const gesture = {
+      point: position, points: [position], lngLat: { lng: 7.03, lat: 4.85 }, preventDefault: vi.fn(),
+      features: [vectorStops.get("rumuokoro")],
+    };
+    const send = (name: string) => act(() => gestures.get(name)!(gesture));
+    send("touchstart");
+    send("touchmove");
+    expect(dragPan.disable).toHaveBeenCalledOnce();
+    expect(vectorStops.get("rumuokoro")?.geometry.coordinates).toEqual([7.03, 4.85]);
+    send("touchcancel");
+    expect(vectorStops.get("rumuokoro")?.geometry.coordinates).not.toEqual([7.03, 4.85]);
+    expect(dragPan.enable).toHaveBeenCalledOnce();
+    tapMap(7.02, 4.84);
+    send("touchstart");
+    send("touchmove");
+    send("touchend");
+    tapMap(7.03, 4.85);
+    expect(dragPan.enable).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByTestId("save-traced-route-btn"));
+    await screen.findByText("Edit Route");
+    expect(saveTrace.mock.calls[0]![0]).toMatchObject({ destinationCoords: [7.03, 4.85], waypoints: [[7.02, 4.84]] });
+  });
+
   it("moves only the selected transfer and saves that leg's endpoints", async () => {
     const { route, saveTrace } = renderTrip("UniPort", "Mile 1");
     const [first, second] = route.legs;
@@ -321,7 +359,9 @@ describe("TransitMap trace endpoints", () => {
       corridorSlug: first!.corridorSlug, originCoords: first!.coordinates[0],
     });
     expect(payload.destinationCoords).not.toEqual(first!.coordinates.at(-1));
-    expect(payload.preSnappedCoordinates).toEqual([payload.originCoords, payload.destinationCoords]);
+    expect(payload.snapToRoads).toBe(false);
+    expect(payload.waypoints).toEqual(first!.coordinates.slice(1, -1));
+    expect(payload.preSnappedCoordinates).toEqual([...first!.coordinates.slice(0, -1), payload.destinationCoords]);
     expect(second!.originSlug).toBe(payload.destinationSlug);
   });
 

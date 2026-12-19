@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
-import { snapWaypointsToStreets } from "../api/road_snapper";
+import type { LonLatPair } from "../api/road_snapper";
 import type { GeoFix } from "../bridge/device_bridge";
 import { formatGeolocationError } from "../bridge/web_device_bridge";
 import { isNigerianPoint } from "../domain/directory_places";
@@ -14,10 +14,12 @@ import type { CompiledCityPack, ItineraryResult, StopZoneItem } from "../types";
 import { Picker } from "./Picker";
 import { PlaceReport } from "./PlaceReport";
 import { matchesStateView, pinDetails, type MapStop } from "./transit_map_stops";
+import { bindStreetEdits } from "./street_trace_gestures";
+import { TraceToolbar } from "./TraceToolbar";
 import { useStreetLegs } from "./useStreetLegs";
+import { useTraceEditor } from "./useTraceEditor";
 import {
   IconArrowRight,
-
   IconClose,
   IconLocate,
   IconMinus,
@@ -152,29 +154,15 @@ export function TransitMap({
   const [mapFailed, setMapFailed] = useState(false);
   const [isVectorReady, setIsVectorReady] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
-  const [isTracingRoute, setIsTracingRoute] = useState(false);
-  const [editableLegIndex, setEditableLegIndex] = useState(0);
-  const [tracedWaypoints, setTracedWaypoints] = useState<(readonly [number, number])[]>([]);
-  const [editedDestCoord, setEditedDestCoord] = useState<readonly [number, number] | null>(null);
-  const [isMovingDestination, setIsMovingDestination] = useState(false);
-  const [snappedDraftCoords, setSnappedDraftCoords] = useState<
-    readonly (readonly [number, number])[] | null
-  >(null);
-  const [isSnappingPreview, setIsSnappingPreview] = useState(false);
-  const [snapTraceToRoads, setSnapTraceToRoads] = useState(true);
-  const [isSavingTrace, setIsSavingTrace] = useState(false);
+
   const [camera, setCamera] = useState<{ zoom: number; panX: number; panY: number }>({
     zoom: 1,
     panX: 0,
     panY: 0,
   });
 
-  const isTracingRef = useRef(isTracingRoute);
-  isTracingRef.current = isTracingRoute;
-  const isMovingDestRef = useRef(isMovingDestination);
-  isMovingDestRef.current = isMovingDestination;
-  const isDraggingDestMapRef = useRef(false);
-  const isDraggingDestSvgRef = useRef(false);
+  const cancelStreetDrag = useRef<(() => void) | null>(null);
+  const svgDrag = useRef<{ pointerId: number; end: LonLatPair | null } | null>(null);
   const onRequestMinimizeRef = useRef(onRequestMinimizeDock);
   onRequestMinimizeRef.current = onRequestMinimizeDock;
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
@@ -183,6 +171,7 @@ export function TransitMap({
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<MapLibreMap | null>(null);
   const svgPanRef = useRef<{
+    pointerId: number;
     startX: number;
     startY: number;
     basePanX: number;
@@ -229,21 +218,42 @@ export function TransitMap({
 
   const firstLeg = activeItinerary?.legs[0];
   const lastLeg = activeItinerary?.legs.at(-1);
-  const routeKey = firstLeg && lastLeg
-    ? `${firstLeg.originSlug}:${firstLeg.coordinates[0]}:${lastLeg.destinationSlug}:${lastLeg.coordinates.at(-1)}`
-    : "";
+  const routeKey = activeItinerary?.legs.map((leg) => [
+    leg.legKind, leg.corridorSlug, leg.originSlug, leg.coordinates[0], leg.destinationSlug, leg.coordinates.at(-1),
+  ].join(":")).join("|") ?? "";
   useEffect(() => {
     if (!routeKey) return;
     setCamera({ zoom: 1, panX: 0, panY: 0 });
     setRegionFocus("active");
   }, [routeKey]);
 
-  const transitLegs = useMemo(
-    () => (activeItinerary?.legs ?? []).filter((leg) => leg.legKind === "transit"),
-    [activeItinerary],
-  );
-  const editableTransitLeg = transitLegs[editableLegIndex] ?? transitLegs[0] ?? null;
+  const allCorridors = useMemo(() => packs.flatMap((pack) => pack.corridors), [packs]);
+  const hasRoute = activeItinerary?.legs.some((leg) => leg.coordinates.length >= 2);
+  const displayRegion = regionFocus === "active" && !hasRoute ? "nigeria" : regionFocus;
+  const selectedState = NIGERIA_STATES.find((state) => state.code === displayRegion);
+  const isAreaView = Boolean(selectedState) || displayRegion === "rivers-abia";
+  const streetLegs = useStreetLegs(activeItinerary, isOnline && !isAreaView);
+  const transitLegs = useMemo(() => streetLegs.filter((leg) => leg.legKind === "transit"), [streetLegs]);
+  const editor = useTraceEditor({ routeKey, legs: transitLegs, corridors: allCorridors, isOnline, onSave: onSaveTracedRoute });
+  const editorRef = useRef(editor);
+  editorRef.current = editor;
+  const { active: isTracingRoute, leg: editableTransitLeg, end: editedDestCoord, waypoints: tracedWaypoints } = editor;
   const traceEndSlug = isTracingRoute ? editableTransitLeg?.destinationSlug : undefined;
+  const traceDraftPreviewCoords = editor.preview.coordinates;
+
+  useEffect(() => {
+    const interrupt = () => {
+      svgPanRef.current = null;
+      if (svgDrag.current) editorRef.current.drop(null);
+      svgDrag.current = null;
+      cancelStreetDrag.current?.();
+    };
+    window.addEventListener("blur", interrupt);
+    return () => {
+      window.removeEventListener("blur", interrupt);
+      interrupt();
+    };
+  }, [routeKey, editor.index, editor.saving, viewMode]);
 
   const activeStopRoles = useMemo(() => {
     const roles = new Map<string, "origin" | "dest" | "transfer">();
@@ -286,7 +296,7 @@ export function TransitMap({
     for (const leg of legs) {
       const slug = leg.destinationSlug;
       if (leg !== lastLeg && activeStopRoles.get(slug) !== "transfer") continue;
-      const draft = leg === editableTransitLeg && isTracingRoute ? editedDestCoord : null;
+      const draft = slug === traceEndSlug ? editedDestCoord : null;
       const position = draft ?? leg.coordinates.at(-1);
       if (!position) continue;
       const stop = unique.get(slug);
@@ -308,7 +318,7 @@ export function TransitMap({
       unique.set(slug, { ...marker, longitude: position[0], latitude: position[1] });
     }
     return Array.from(unique.values());
-  }, [activeItinerary, activeStopRoles, editableTransitLeg, editedDestCoord, firstLeg, isTracingRoute, lastLeg, packs]);
+  }, [activeItinerary, activeStopRoles, editedDestCoord, firstLeg, traceEndSlug, lastLeg, packs]);
 
   const selectedPoint = typeof inspection === "string" ? null : inspection;
   const inspectedStop = typeof inspection === "string"
@@ -333,10 +343,7 @@ export function TransitMap({
     setInspection(null);
   };
 
-  const allCorridors = useMemo(() => packs.flatMap((pack) => pack.corridors), [packs]);
-  const hasRoute = activeItinerary?.legs.some((leg) => leg.coordinates.length >= 2);
-  const displayRegion = regionFocus === "active" && !hasRoute ? "nigeria" : regionFocus;
-  const selectedState = NIGERIA_STATES.find((state) => state.code === displayRegion);
+
 
   const focusedGraph = useMemo(() => {
     if (displayRegion === "nigeria") {
@@ -420,10 +427,8 @@ export function TransitMap({
   const focusedStops = focusedGraph.stops;
   const focusedCorridors = focusedGraph.corridors;
   // Keep street detail when zooming into the national overview or out of a route.
-  const isAreaView = Boolean(selectedState) || displayRegion === "rivers-abia";
   const streetStops = isAreaView ? focusedStops : allStops;
   const streetCorridors = isAreaView ? focusedCorridors : allCorridors;
-  const streetLegs = useStreetLegs(activeItinerary, isOnline && !isTracingRoute && !isAreaView);
   const segments = useMemo(() => streetLegs.flatMap(mapSegments), [streetLegs]);
 
   const computedBounds: GeoBounds = useMemo(() => {
@@ -664,45 +669,9 @@ export function TransitMap({
             },
           });
 
-          map.on("click", (mapClickEvt) => {
-            if (!isTracingRef.current || isDraggingDestMapRef.current) return;
-            const lon = Number(mapClickEvt.lngLat.lng.toFixed(6));
-            const lat = Number(mapClickEvt.lngLat.lat.toFixed(6));
-            if (isMovingDestRef.current) {
-              setEditedDestCoord([lon, lat]);
-              setSnappedDraftCoords(null);
-              setIsMovingDestination(false);
-              return;
-            }
-            setTracedWaypoints((curr) => [...curr, [lon, lat]]);
-          });
-
-          map.on("mousedown", "wayfare-stops-circle", (downEvt) => {
-            if (!isTracingRef.current) return;
-            if (!downEvt.features?.[0]?.properties?.isTraceEnd) return;
-            downEvt.preventDefault();
-            isDraggingDestMapRef.current = true;
-            map.dragPan.disable();
-            map.getCanvas().style.cursor = "grabbing";
-          });
-          map.on("mousemove", (moveEvt) => {
-            if (!isDraggingDestMapRef.current) return;
-            const lon = Number(moveEvt.lngLat.lng.toFixed(6));
-            const lat = Number(moveEvt.lngLat.lat.toFixed(6));
-            setEditedDestCoord([lon, lat]);
-            setSnappedDraftCoords(null);
-          });
-          map.on("mouseup", () => {
-            if (!isDraggingDestMapRef.current) return;
-            window.setTimeout(() => {
-              isDraggingDestMapRef.current = false;
-            }, 0);
-            map.dragPan.enable();
-            map.getCanvas().style.cursor = "";
-          });
-
+          cancelStreetDrag.current = bindStreetEdits(map, editorRef);
           map.on("click", ({ point, lngLat }) => {
-            if (isTracingRef.current || isDraggingDestMapRef.current) return;
+            if (editorRef.current.active) return;
             // Resolve the hit once: layer clicks also fire the map's background listener.
             const [marker] = map.queryRenderedFeatures(point, { layers: ["wayfare-stops-circle"] });
             if (marker) {
@@ -734,6 +703,8 @@ export function TransitMap({
     return () => {
       isDisposed = true;
       setIsVectorReady(false);
+      cancelStreetDrag.current?.();
+      cancelStreetDrag.current = null;
       mapInstanceRef.current?.remove();
       mapInstanceRef.current = null;
     };
@@ -828,7 +799,6 @@ export function TransitMap({
       lastFit.current = null;
       return;
     }
-    if (isTracingRoute) return;
     const isNewRoute = regionFocus === "active" && routeKey && lastFit.current?.route !== routeKey;
     if (lastFit.current?.region === regionFocus && !isNewRoute) return;
     try {
@@ -863,80 +833,13 @@ export function TransitMap({
     }
   }, [isVectorReady, selectedPoint]);
 
-  useEffect(() => {
-    setEditableLegIndex(0);
-    setEditedDestCoord(null);
-    setIsMovingDestination(false);
-  }, [routeKey]);
-
-  const rawDraftCoords = useMemo(() => {
-    if (
-      !isTracingRoute ||
-      !editableTransitLeg ||
-      (tracedWaypoints.length === 0 && editedDestCoord === null)
-    ) {
-      return [];
-    }
-    const startStop = allStops.find((stop) => stop.slug === editableTransitLeg.originSlug);
-    const endStop = allStops.find((stop) => stop.slug === editableTransitLeg.destinationSlug);
-    const startCoord: readonly [number, number] | undefined =
-      editableTransitLeg.coordinates[0] ??
-      (startStop ? [startStop.longitude, startStop.latitude] : undefined);
-    const baseEndCoord: readonly [number, number] | undefined =
-      editableTransitLeg.coordinates[editableTransitLeg.coordinates.length - 1] ??
-      (endStop ? [endStop.longitude, endStop.latitude] : undefined);
-    const endCoord = editedDestCoord ?? baseEndCoord;
-    return [
-      ...(startCoord ? [startCoord] : []),
-      ...tracedWaypoints,
-      ...(endCoord ? [endCoord] : []),
-    ];
-  }, [allStops, editableTransitLeg, editedDestCoord, isTracingRoute, tracedWaypoints]);
-
-  // Live street & lane snapping preview while tapping waypoints or moving destination on the map
-  useEffect(() => {
-    if (!isTracingRoute || !snapTraceToRoads || rawDraftCoords.length < 2 || !isOnline) {
-      setSnappedDraftCoords(null);
-      setIsSnappingPreview(false);
-      return;
-    }
-    const controller = new AbortController();
-    setSnappedDraftCoords(null);
-    setIsSnappingPreview(true);
-    const debounceId = window.setTimeout(() => {
-      void snapWaypointsToStreets(rawDraftCoords, controller.signal)
-        .then((result) => {
-          if (!controller.signal.aborted) {
-            setSnappedDraftCoords(result.didSnap ? result.coordinates : null);
-            setIsSnappingPreview(false);
-          }
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) {
-            setIsSnappingPreview(false);
-          }
-        });
-    }, 130);
-    return () => {
-      controller.abort();
-      window.clearTimeout(debounceId);
-    };
-  }, [isOnline, isTracingRoute, rawDraftCoords, snapTraceToRoads]);
-
-  const traceDraftPreviewCoords = useMemo(() => {
-    if (snapTraceToRoads && snappedDraftCoords && snappedDraftCoords.length >= 2) {
-      return snappedDraftCoords;
-    }
-    return rawDraftCoords;
-  }, [rawDraftCoords, snapTraceToRoads, snappedDraftCoords]);
-
   // Sync live user-traced route draft into MapLibre Street Map
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !isVectorReady) return;
     const draftSrc = map.getSource("wayfare-trace-draft") as GeoJSONSource | undefined;
     if (!draftSrc) return;
-    if (!isTracingRoute || (tracedWaypoints.length === 0 && editedDestCoord === null)) {
+    if (!isTracingRoute || (!tracedWaypoints.length && !traceDraftPreviewCoords.length)) {
       draftSrc.setData({ type: "FeatureCollection", features: [] });
       return;
     }
@@ -1165,8 +1068,9 @@ export function TransitMap({
   };
 
   const handleSvgPointerDown = (ptrEvt: React.PointerEvent<SVGSVGElement>): void => {
-    if (ptrEvt.button !== 0) return;
+    if (ptrEvt.button !== 0 || svgDrag.current || svgPanRef.current) return;
     svgPanRef.current = {
+      pointerId: ptrEvt.pointerId,
       startX: ptrEvt.clientX,
       startY: ptrEvt.clientY,
       basePanX: camera.panX,
@@ -1176,8 +1080,17 @@ export function TransitMap({
   };
 
   const handleSvgPointerMove = (ptrEvt: React.PointerEvent<SVGSVGElement>): void => {
+    const drag = svgDrag.current;
+    if (drag && drag.pointerId === ptrEvt.pointerId) {
+      const position = svgClientToLonLat(ptrEvt.clientX, ptrEvt.clientY);
+      if (position) {
+        drag.end = position;
+        editor.drag(position);
+      }
+      return;
+    }
     const panInfo = svgPanRef.current;
-    if (!panInfo) return;
+    if (!panInfo || panInfo.pointerId !== ptrEvt.pointerId) return;
     const dx = ptrEvt.clientX - panInfo.startX;
     const dy = ptrEvt.clientY - panInfo.startY;
     if (!panInfo.moved && Math.hypot(dx, dy) < 5) return;
@@ -1209,90 +1122,33 @@ export function TransitMap({
     return [lon, lat];
   };
 
-  const handleSvgPointerUp = (ptrEvt: React.PointerEvent<SVGSVGElement>): void => {
-    const panInfo = svgPanRef.current;
-    svgPanRef.current = null;
-    if (isDraggingDestSvgRef.current) {
+  const handleSvgPointerUp = (event: React.PointerEvent<SVGSVGElement>): void => {
+    const drag = svgDrag.current;
+    if (drag && drag.pointerId === event.pointerId) {
+      svgDrag.current = null;
+      editor.drop(drag.end);
       return;
     }
-    if (isTracingRoute && panInfo && !panInfo.moved) {
-      const pair = svgClientToLonLat(ptrEvt.clientX, ptrEvt.clientY);
-      if (pair) {
-        if (isMovingDestination) {
-          setEditedDestCoord(pair);
-          setSnappedDraftCoords(null);
-          setIsMovingDestination(false);
-        } else {
-          setTracedWaypoints((curr) => [...curr, pair]);
-        }
-      }
-    }
+    const pan = svgPanRef.current;
+    if (!pan || pan.pointerId !== event.pointerId) return;
+    svgPanRef.current = null;
+    if (!editor.active || pan.moved || editor.saving) return;
+    const point = svgClientToLonLat(event.clientX, event.clientY);
+    if (point) editor.add(point);
   };
 
-  const handleSaveTrace = async (): Promise<void> => {
-    if (
-      !onSaveTracedRoute ||
-      !editableTransitLeg ||
-      (tracedWaypoints.length < 1 && editedDestCoord === null)
-    ) {
-      return;
-    }
-    setIsSavingTrace(true);
-    try {
-      let bestCoordinates = isSnappingPreview ? rawDraftCoords : traceDraftPreviewCoords;
-      if (snapTraceToRoads && isOnline && (!snappedDraftCoords || isSnappingPreview)) {
-        const freshSnap = await snapWaypointsToStreets(rawDraftCoords);
-        if (freshSnap.didSnap && freshSnap.coordinates.length >= 2) {
-          bestCoordinates = freshSnap.coordinates;
-        }
-      }
-      // Only send corridorSlug if the corridor's native direction matches this leg (not a sub-segment or reverse leg)
-      const exactForwardCorridor = allCorridors.find(
-        (corr) =>
-          corr.slug === editableTransitLeg.corridorSlug &&
-          corr.origin_slug === editableTransitLeg.originSlug &&
-          corr.destination_slug === editableTransitLeg.destinationSlug,
-      );
-      const startStop = allStops.find((stop) => stop.slug === editableTransitLeg.originSlug);
-      const endStop = allStops.find((stop) => stop.slug === editableTransitLeg.destinationSlug);
-      const originCoords: readonly [number, number] =
-        editableTransitLeg.coordinates[0] ??
-        (startStop
-          ? [startStop.longitude, startStop.latitude]
-          : (tracedWaypoints[0] ?? editedDestCoord!));
-      const baseDestCoords: readonly [number, number] =
-        editableTransitLeg.coordinates[editableTransitLeg.coordinates.length - 1] ??
-        (endStop
-          ? [endStop.longitude, endStop.latitude]
-          : (tracedWaypoints[tracedWaypoints.length - 1] ?? originCoords));
-      const destinationCoords: readonly [number, number] = editedDestCoord ?? baseDestCoords;
-      await onSaveTracedRoute({
-        corridorSlug: exactForwardCorridor?.slug ?? null,
-        originSlug: editableTransitLeg.originSlug,
-        destinationSlug: editableTransitLeg.destinationSlug,
-        originLabel: editableTransitLeg.originName,
-        destinationLabel: editableTransitLeg.destinationName,
-        originCoords,
-        destinationCoords,
-        isDestinationEdited: editedDestCoord !== null,
-        waypoints: tracedWaypoints,
-        preSnappedCoordinates: bestCoordinates,
-        snapToRoads: snapTraceToRoads,
-      });
-      setIsTracingRoute(false);
-      setTracedWaypoints([]);
-      setEditedDestCoord(null);
-      setIsMovingDestination(false);
-      setSnappedDraftCoords(null);
-    } finally {
-      setIsSavingTrace(false);
+  const cancelSvgPointer = (event: React.PointerEvent<SVGSVGElement>): void => {
+    if (svgPanRef.current?.pointerId === event.pointerId) svgPanRef.current = null;
+    if (svgDrag.current && svgDrag.current.pointerId === event.pointerId) {
+      svgDrag.current = null;
+      editor.drop(null);
     }
   };
 
   const handleLocateMe = (): void => {
     if (isLocating || isTracingRoute) return;
     const inspectLocation = (latitude: number, longitude: number): void => {
-      if (isTracingRef.current) return;
+      if (editorRef.current.active) return;
       if (
         !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
         Math.abs(latitude) > 90 || Math.abs(longitude) > 180
@@ -1373,7 +1229,7 @@ export function TransitMap({
     >
       <div className="map-hud-top">
         <div className="hud-pill-group" role="group" aria-label="Choose state or area">
-          <Picker compact id="map-region" label="Map view" value={displayRegion} options={REGION_OPTIONS}
+          <Picker compact disabled={isTracingRoute} id="map-region" label="Map view" value={displayRegion} options={REGION_OPTIONS}
             placeholder="Find a state or map view" onChange={selectRegionFocus} />
         </div>
 
@@ -1415,15 +1271,12 @@ export function TransitMap({
               type="button"
               className="hud-seg-btn"
               aria-pressed={isTracingRoute}
+              disabled={editor.saving}
               onClick={() => {
-                const nextTracing = !isTracingRoute;
-                setIsTracingRoute(nextTracing);
-                setTracedWaypoints([]);
-                setEditedDestCoord(null);
-                setIsMovingDestination(false);
-                setSnappedDraftCoords(null);
+                editor.toggle();
                 setInspection(null);
-                if (nextTracing) {
+                if (!isTracingRoute) {
+                  setRegionFocus("active");
                   onRequestMinimizeDock?.("trace");
                 }
               }}
@@ -1529,7 +1382,9 @@ export function TransitMap({
             onPointerDown={handleSvgPointerDown}
             onPointerMove={handleSvgPointerMove}
             onPointerUp={handleSvgPointerUp}
-            onPointerLeave={handleSvgPointerUp}
+            onPointerLeave={cancelSvgPointer}
+            onPointerCancel={cancelSvgPointer}
+            onLostPointerCapture={cancelSvgPointer}
           >
             <defs>
               <filter id="corridor-glow" x="-25%" y="-25%" width="150%" height="150%">
@@ -1676,47 +1531,12 @@ export function TransitMap({
                           : "crosshair"
                         : "pointer",
                     }}
-                    onPointerDown={
-                      isTraceEnd
-                        ? (downEvt) => {
-                            if (downEvt.button !== 0) return;
-                            downEvt.stopPropagation();
-                            isDraggingDestSvgRef.current = true;
-                            downEvt.currentTarget.setPointerCapture(downEvt.pointerId);
-                          }
-                        : undefined
-                    }
-                    onPointerMove={
-                      isTraceEnd
-                        ? (moveEvt) => {
-                            if (
-                              !isDraggingDestSvgRef.current ||
-                              !moveEvt.currentTarget.hasPointerCapture(moveEvt.pointerId)
-                            ) {
-                              return;
-                            }
-                            moveEvt.stopPropagation();
-                            const pair = svgClientToLonLat(moveEvt.clientX, moveEvt.clientY);
-                            if (pair) {
-                              setEditedDestCoord(pair);
-                              setSnappedDraftCoords(null);
-                            }
-                          }
-                        : undefined
-                    }
-                    onPointerUp={
-                      isTraceEnd
-                        ? (upEvt) => {
-                            upEvt.stopPropagation();
-                            if (upEvt.currentTarget.hasPointerCapture(upEvt.pointerId)) {
-                              upEvt.currentTarget.releasePointerCapture(upEvt.pointerId);
-                            }
-                            window.setTimeout(() => {
-                              isDraggingDestSvgRef.current = false;
-                            }, 0);
-                          }
-                        : undefined
-                    }
+                    onPointerDown={isTraceEnd ? (event) => {
+                      if (event.button !== 0 || editor.saving || svgDrag.current || svgPanRef.current) return;
+                      event.stopPropagation();
+                      svgDrag.current = { pointerId: event.pointerId, end: null };
+                      svgElementRef.current?.setPointerCapture?.(event.pointerId);
+                    } : undefined}
                     onClick={() => {
                       if (!isTracingRoute && !svgPanRef.current?.moved) {
                         inspect(stop.slug);
@@ -1785,6 +1605,7 @@ export function TransitMap({
                 strokeDasharray="6 6"
                 strokeLinecap="round"
                 strokeLinejoin="round"
+                pointerEvents="none"
                 data-testid="trace-draft-svg-path"
               />
             ) : null}
@@ -1794,6 +1615,7 @@ export function TransitMap({
                   return (
                     <circle
                       key={`trace-pt-${idx}`}
+                      pointerEvents="none"
                       cx={pt.svgX}
                       cy={pt.svgY}
                       r={6}
@@ -1847,96 +1669,7 @@ export function TransitMap({
         </>
       )}
 
-      {/* Interactive Route-Line Tracing Toolbar */}
-      {isTracingRoute && editableTransitLeg ? (
-        <div className="trace-editor-bar" role="region" aria-label="Trace route line on map" data-testid="trace-editor-bar">
-          {transitLegs.length > 1 ? (
-            <div className="chip-row" role="group" aria-label="Choose route leg to edit">
-              {transitLegs.map((leg, idx) => (
-                <button
-                  key={`${leg.originSlug}-${leg.destinationSlug}-${idx}`}
-                  type="button"
-                  className="chip"
-                  aria-pressed={editableLegIndex === idx}
-                  onClick={() => {
-                    setEditableLegIndex(idx);
-                    setTracedWaypoints([]);
-                    setEditedDestCoord(null);
-                    setIsMovingDestination(false);
-                    setSnappedDraftCoords(null);
-                  }}
-                >
-                  Leg {idx + 1}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          <span className="tabular-nums" style={{ fontSize: "0.79rem", fontWeight: 600 }}>
-            {isSnappingPreview
-              ? "Snapping..."
-              : isMovingDestination
-                ? "Tap new end"
-                : editedDestCoord && tracedWaypoints.length === 0
-                  ? "End moved"
-                  : `Tap route (${tracedWaypoints.length})`}
-          </span>
-          <button
-            type="button"
-            className="chip"
-            aria-pressed={isMovingDestination}
-            onClick={() => setIsMovingDestination((curr) => !curr)}
-            data-testid="trace-move-dest-btn"
-          >
-            {isMovingDestination ? "Tap Map for End" : "Move End"}
-          </button>
-          <button
-            type="button"
-            className="chip"
-            aria-pressed={snapTraceToRoads}
-            onClick={() => setSnapTraceToRoads((curr) => !curr)}
-          >
-            Snap to streets
-          </button>
-          <button
-            type="button"
-            className="btn btn-pill"
-            disabled={(tracedWaypoints.length === 0 && editedDestCoord === null) || isSavingTrace}
-            onClick={() => {
-              if (tracedWaypoints.length > 0) {
-                setTracedWaypoints((curr) => curr.slice(0, -1));
-              } else {
-                setEditedDestCoord(null);
-              }
-              setSnappedDraftCoords(null);
-            }}
-          >
-            Undo
-          </button>
-          <button
-            type="button"
-            className="btn btn-pill"
-            disabled={isSavingTrace}
-            onClick={() => {
-              setIsTracingRoute(false);
-              setTracedWaypoints([]);
-              setEditedDestCoord(null);
-              setIsMovingDestination(false);
-              setSnappedDraftCoords(null);
-            }}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary btn-pill"
-            disabled={(tracedWaypoints.length === 0 && editedDestCoord === null) || isSavingTrace}
-            onClick={() => void handleSaveTrace()}
-            data-testid="save-traced-route-btn"
-          >
-            {isSavingTrace ? "Saving..." : "Save Line"}
-          </button>
-        </div>
-      ) : null}
+      {isTracingRoute && <TraceToolbar editor={editor} legs={transitLegs} isOnline={isOnline} />}
 
       {/* Selected Stop Card */}
       {inspectedStop ? (

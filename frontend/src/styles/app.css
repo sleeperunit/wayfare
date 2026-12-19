@@ -1511,6 +1511,29 @@ a.place-credits:hover,
   box-shadow: var(--shadow-floating);
 }
 
+.trace-status {
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+.trace-hint {
+  flex: 1 0 100%;
+  max-width: 42rem;
+  font-size: 0.81rem;
+  line-height: 1.4;
+  text-align: start;
+  color: var(--ink-secondary);
+}
+.trace-hint[role="alert"] {
+  color: var(--accent-amber);
+  font-weight: 600;
+}
+@media (max-width: 959px) {
+  .trace-editor-bar {
+    max-height: calc(100% - var(--sheet-overlap, 20px) - 9rem - env(safe-area-inset-top, 0px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
 @media (min-width: 960px) {
   .trace-editor-bar {
     left: var(--map-left-offset);

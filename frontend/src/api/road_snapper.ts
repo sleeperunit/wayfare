@@ -1,5 +1,6 @@
 import { haversineDistanceMeters } from "../domain/offline_graph";
 import { accessGaps, accessLimit, MAX_OFFSET_METERS } from "../domain/road_sections";
+import { distinctTracePoints, MAX_TRACE_POINTS } from "../domain/route_trace";
 import { resolveApiUrl } from "./client";
 
 export type LonLatPair = readonly [number, number];
@@ -26,7 +27,7 @@ const PREVIEW_TIMEOUT_MS = 7_500;
 const CANCEL_GRACE_MS = 300;
 
 const MAX_CACHE_ENTRIES = 24;
-const MAX_WAYPOINTS = 60;
+
 const CACHE_TTL_MS = 15 * 60_000;
 const MISS_TTL_MS = 30_000;
 const previews = new Map<string, { result: PreviewResult; expires: number }>();
@@ -36,12 +37,9 @@ const pending = new Map<string, PendingPreview>();
 export async function snapWaypointsToStreets(
   waypoints: Path, externalSignal?: AbortSignal, purpose: "trace" | "display" = "trace",
 ): Promise<RoadPreview> {
-  const points = waypoints.filter(([lon, lat], index) => {
-    const previous = waypoints[index - 1];
-    return !previous || previous[0] !== lon || previous[1] !== lat;
-  });
+  const points = distinctTracePoints(waypoints);
   const fallback = { coordinates: points, didSnap: false };
-  if (externalSignal?.aborted || points.length < 2 || points.length > MAX_WAYPOINTS) return fallback;
+  if (externalSignal?.aborted || points.length < 2 || points.length > MAX_TRACE_POINTS) return fallback;
   const includeSection = purpose === "display" && points.length === 2;
   const key = `${includeSection ? "display" : "trace"}:${waypointPath(points)}`;
   const cached = previews.get(key);

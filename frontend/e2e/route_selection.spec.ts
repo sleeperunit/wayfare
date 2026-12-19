@@ -47,6 +47,39 @@ test("shares a restored pin preview with Show Route and identifies the unmatched
   await expect(hint).toHaveCount(0);
 });
 
+test("dragging a destination consumes Move End and cannot save an unmatched pin as a road", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 790 });
+  await page.route("https://**/*", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/v1/**", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/v1/routes/trace-preview", (route) => {
+    const { waypoints } = route.request().postDataJSON();
+    return route.fulfill({ json: {
+      coordinates: waypoints, snapped_to_roads: false, failure_reason: "no_segment", unmatched_waypoint: waypoints.length - 1,
+    } });
+  });
+  await page.goto("/");
+  await page.getByTestId("toggle-trace-route-btn").click();
+  const move = page.getByTestId("trace-move-dest-btn");
+  await move.click();
+  const pin = page.getByTestId("map-hub-waterlines").locator("circle[stroke]");
+  const initial = (await pin.boundingBox())!;
+  await page.mouse.move(initial.x + initial.width / 2, initial.y + initial.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(initial.x + 70, initial.y - 40, { steps: 8 });
+  await page.mouse.up();
+  await expect(move).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("trace-editor-bar").getByRole("alert")).toContainText("within 25 m of the end pin");
+  await expect(page.getByTestId("save-traced-route-btn")).toBeDisabled();
+  await expect(page.getByTestId("trace-draft-svg-path")).toHaveCount(0);
+  const moved = (await pin.boundingBox())!;
+  expect(moved.x + moved.width / 2).toBeCloseTo(initial.x + 70, 0);
+  await page.getByRole("button", { name: "Snap to streets" }).click();
+  await expect(page.getByRole("button", { name: "Save manual line" })).toBeEnabled();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByTestId("save-traced-route-btn")).toBeDisabled();
+  expect((await pin.boundingBox())!.x).toBeCloseTo(initial.x, 0);
+});
+
 test("distinguishes landmarks, keeps the chosen coordinates through swap and opens the same fare form", async ({ page }) => {
   await page.route("**/api/v1/**", (route) => route.fulfill({ json: [] }));
   await page.route("https://**/*", (route) => route.fulfill({ json: [] }));
